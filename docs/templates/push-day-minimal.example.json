@@ -1,0 +1,39 @@
+{
+  "format": "motion-plan-template",
+  "version": 1,
+  "plan": {
+    "name": "上肢推拉示例",
+    "days": [
+      {
+        "name": "推日",
+        "kind": "train",
+        "focus": "chest",
+        "round": "A",
+        "warmups": [
+          {
+            "name": "空杆卧推",
+            "unit": "reps",
+            "targetText": "1 × 15 次"
+          }
+        ],
+        "exercises": [
+          {
+            "name": "自由杠铃卧推",
+            "en": "BARBELL BENCH PRESS",
+            "restSec": 180,
+            "target": {
+              "kind": "straight",
+              "sets": 3,
+              "setsMax": 3,
+              "repsMin": 8,
+              "repsMax": 12,
+              "weightMode": "external",
+              "suggestedWeightKg": 50
+            },
+            "note": "控制下放，推起锁定"
+          }
+        ]
+      }
+    ]
+  }
+}
