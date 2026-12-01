@@ -345,12 +345,12 @@ describe('Wave 0A & 0B · 版本号、非热路径懒加载路由、空闲预热
     vi.unstubAllGlobals();
   });
 
-  it('CURRENT_APP_VERSION、package.json 与 Android build.gradle 严格对齐 0.2.3 / versionCode 25', () => {
+  it('CURRENT_APP_VERSION、package.json 与 Android build.gradle 严格对齐 0.2.3 / versionCode 26', () => {
     expect(CURRENT_APP_VERSION).toBe('0.2.3');
     const pkg = JSON.parse(readApp('package.json')) as { version: string };
     expect(pkg.version).toBe('0.2.3');
     const gradle = readApp('android/app/build.gradle');
-    expect(gradle).toContain('versionCode 25');
+    expect(gradle).toContain('versionCode 26');
     expect(gradle).toContain('versionName "0.2.3"');
   });
 

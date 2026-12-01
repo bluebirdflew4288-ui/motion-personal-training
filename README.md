@@ -4,6 +4,16 @@ MOTION 是一款面向力量训练者的个人训练日志，支持 **Android �
 
 ![MOTION 的今日训练与卧推记录界面](docs/screenshots/cover.webp)
 
+<p>
+  <a href="https://github.com/bluebirdflew4288-ui/motion-personal-training/releases/download/v0.2.3/MOTION-0.2.3-android.apk">
+    <img src="docs/assets/download-android-apk.svg" alt="下载 Android 版（v0.2.3 APK）" height="44">
+  </a>
+  &nbsp;
+  <a href="https://github.com/bluebirdflew4288-ui/motion-personal-training/releases/tag/v0.2.3">
+    <img src="docs/assets/release-notes-link.svg" alt="v0.2.3 发行说明" height="44">
+  </a>
+</p>
+
 计划、记组、计时和复盘都可以离线使用，训练记录保存在设备上。想一边练一边问，可以打开电子教练小窗，继续在同一页记组。
 
 [看训练过程](#带着计划去训练) · [看训练小票](#把一次训练留成一张小票) · [开始使用](#开始使用)
@@ -55,10 +65,10 @@ npm ci
 npm run dev
 ```
 
-**Android** 支持把训练界面和资源安装到设备上。仓库目前提供的历史签名安装包为 **v0.2.0（code 21）**。当前 v0.2.3 的 Android 源码为 code 25，构建步骤见维护文档。[下载历史版 APK](apk/MOTION-0.2.0-release.apk) · [Android 构建与升级说明](MAINTENANCE.md)
+**Android** 公开正式安装包为 **v0.2.3（versionCode 26，Android 7.0+ / minSdk 24）**，APK 作为 GitHub Release 资产分发，不提交至 Git 仓库；仓库内保留历史参考包 **v0.2.0（code 21）**。[下载 v0.2.3 Android APK](https://github.com/bluebirdflew4288-ui/motion-personal-training/releases/download/v0.2.3/MOTION-0.2.3-android.apk) · [v0.2.3 发行说明](https://github.com/bluebirdflew4288-ui/motion-personal-training/releases/tag/v0.2.3) · [历史版 APK](apk/MOTION-0.2.0-release.apk) · [Android 构建与升级说明](MAINTENANCE.md)
 
 ## 版本与验证
 
 MOTION 使用 React、TypeScript 和 Vite 构建界面，用 IndexedDB 保存训练数据，通过 Capacitor 接入 Android。想了解实现，可以从训练记录的写入与恢复、教练如何避免重复记组、联网结果如何筛选读起。[本地数据库](app/src/db/) · [教练事务](app/src/coach/coachMainTx.ts) · [检索实现](app/src/coach/coachWebSearch.ts)
 
-v0.2.3 公开源码已通过 1,475 项单测、142 项浏览器 DOM 回归，以及 JVM 测试和 Web、Android 网页资源构建。code 25 候选包另在 Android 16 模拟器验证了覆盖升级、空备份恢复和删光计划后重启。[源码验证记录](https://github.com/bluebirdflew4288-ui/motion-personal-training/actions/runs/46675084339)
+v0.2.3（versionCode 26）公开源码已通过 TypeScript 类型检查、116 套件 1,475 项单测、纯 JVM 原生测试、142 项浏览器 DOM 回归与专项 Chrome 检查，并完成 Web 构建与 Android 签名 Release 构建及凭据扫描（`MOTION-0.2.3-android.apk`，`4,402,992` 字节，SHA-256 `84530767e2ca64acd7728bbf0dfbc48598295d01116106b8e0586acbdca5d732`）。另在 Android 16（API 36）模拟器验证了由 code 25 恢复备份后同签名原地覆盖升级至 code 26、升级后原生导出与升级前计划/训练逐项比对一致，以及空白测试用户的新装引导界面。[此前 CI 记录](https://github.com/bluebirdflew4288-ui/motion-personal-training/actions/runs/46675084339)

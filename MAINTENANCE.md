@@ -4,7 +4,7 @@
 
 ## 1. 当前源码与安装包
 
-当前公开源码为 **v0.2.3 / versionCode 25**。新装默认空白，教练支持按对话补齐检索主题，模型与思考档位各有入口。公开仓库保留的历史签名包与源码版本分别列在 [README](README.md#版本与验证)。下文保留各版本当时的验收与回滚记录。
+当前公开源码与公开发布版为 **v0.2.3 / versionCode 26**（包名 `app.motion.personal`，`minSdk 24` / `targetSdk 36`）。新装默认空白，教练支持按对话补齐检索主题，模型与思考档位各有入口。公开安装包 `MOTION-0.2.3-android.apk`（`4,402,992` 字节，SHA-256 `84530767e2ca64acd7728bbf0dfbc48598295d01116106b8e0586acbdca5d732`，证书 SHA-256 `d423bf800e7c275c5cd3c556912a7d64f08f78569675072de84925659fe964bb`）作为 GitHub Release `v0.2.3` 资产分发，不提交至 Git 仓库；已通过 `npm run check`（116 套件 1,475 项单测、纯 JVM 原生测试、142 项 DOM 回归及专项 Chrome 检查）、签名 Release 构建、`apksigner`/`zipalign` 校验与凭据扫描，并在 Android 16 模拟器完成 code 25→26 同签原地覆盖升级、升级后原生导出逐项比对及空白用户新装引导验收。公开仓库保留的历史签名包与源码版本分别列在 [README](README.md#版本与验证)。下文保留各版本当时的验收与回滚记录。
 
 本轮源码已完成六项维护修复：计划名称共用长度约束、Esc 取消同步父草稿、历史纠错离页保护、未知原生代次的计时恢复、仅首次播种，以及畸形 URL 和文件流失败时的服务健壮性。
 
@@ -24,10 +24,10 @@
 |---|---|
 | `npm ci` | 按锁文件重建依赖 |
 | `npm run typecheck` | TypeScript 类型检查 |
-| `npm test` | 全量单元测试（103 文件，1348 测试） |
-| `npm run android:test:java` | 原生逻辑的纯 JVM 测试（24 个 Java 测试类）；不需要手机或 Android SDK |
+| `npm test` | 全量单元测试（116 文件，1,475 测试） |
+| `npm run android:test:java` | 原生逻辑的纯 JVM 测试（28 个 Java 测试文件）；不需要手机或 Android SDK |
 | `npm run android:apk:release` | 完整 Android 打包：SDK 检查 → 类型检查 → 全量单测 → JVM 测试 → `dist-android` → `cap sync` → 静态门禁 → Gradle debug/release；签名目录由 `MOTION_SIGNING_DIR` 指定 |
-| `npm run test:dom` | 真实 DOM 关键缺陷回归测试（10 套件 134 项） |
+| `npm run test:dom` | 真实 DOM 关键缺陷回归测试（11 套件 142 项） |
 | `npm run test:b4r2` | Plans 导航与管理选择独立性真实 Chrome 检验（19 项） |
 | `npm run check` | 统一完整检查（类型检查 + 单元测试 + JVM 测试 + DOM 回归 + G1/G2 手势与删除 + Plans 导航） |
 | `npm run build` | 常规 Web 构建与 Service Worker，输出 `dist-web/` |
@@ -60,7 +60,7 @@ Android 完整打包需要 SDK 与必需检查先通过；失败时应在写入 
 
 **不要卸载后重装**：卸载或清除应用数据会删除本机数据库。0.1.7 的此前覆盖升级已由用户确认计划与历史保留；后续每个新包仍需逐次验证，不能沿用该结论。
 
-新包 versionCode 必须递增：当前版本为 **21**（0.2.0），下一个安装包至少为 **22**。Android 会限制低版本覆盖，不应直接用旧 APK 降级或通过卸载绕过。确需回退时先明确数据备份、恢复方案与安装身份，再执行经确认的操作。
+新包 versionCode 必须递增：当前公开发布版本为 **26**（v0.2.3），下一个安装包至少为 **27**。Android 会限制低版本覆盖，不应直接用旧 APK 降级或通过卸载绕过。确需回退时先明确数据备份、恢复方案与安装身份，再执行经确认的操作。
 
 新包应使用新的版本号和文件名。回滚到 0.1.19 时，数据恢复需要升级前的 v3 备份。签名文件、密码、个人备份、缓存和浏览器 profile 留在本机。
 

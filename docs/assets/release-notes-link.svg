@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="152" height="44" viewBox="0 0 152 44" role="img" aria-label="查看 v0.2.3 发行说明">
+  <rect x="1" y="1" width="150" height="42" rx="6" fill="#f4efe2" stroke="#16130e" stroke-width="1.5"/>
+  <g fill="none" stroke="#16130e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 14h7l4 4v12a1 1 0 0 1-1 1H21a1 1 0 0 1-1-1V15a1 1 0 0 1 1-1z"/>
+    <path d="M28 14v4h4"/>
+    <path d="M23.5 22h5"/>
+    <path d="M23.5 26h5"/>
+  </g>
+  <text x="40" y="27" fill="#16130e" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="14" font-weight="600" letter-spacing="0.2">v0.2.3 发行说明</text>
+</svg>
