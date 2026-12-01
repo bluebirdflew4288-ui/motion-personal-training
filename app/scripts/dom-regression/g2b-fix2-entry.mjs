@@ -7,7 +7,8 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { StoreProvider } from './src/store';
 import { App } from './src/App';
-import { ensureSeed, listPlans, getSession } from './src/db/repo';
+import { ensureSeed, listPlans, savePlan, getSession } from './src/db/repo';
+import { createV32Plan } from './src/domain/presets/v32';
 import { createSession, restAfterSet, exerciseCompletion } from './src/domain/session';
 import { atomicCreateSession } from './src/db/tx';
 import { navigate } from './src/lib/router';
@@ -22,7 +23,11 @@ function stage(label, weightKg, repsMin, repsMax, toFailure, restAfterSec) {
 
 async function boot() {
   await ensureSeed();
-  const plans = await listPlans();
+  let plans = await listPlans();
+  if (!plans.length) {
+    await savePlan(createV32Plan());
+    plans = await listPlans();
+  }
   const plan = plans[0];
   const day = plan.days[0];
 

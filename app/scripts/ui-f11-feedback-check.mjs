@@ -55,8 +55,8 @@ navigator.vibrate = () => { window.__soundLog.vibrates += 1; return true; };
 function buildEntry() {
   const withApi = g3bEntry
     .replace(
-      "import { ensureSeed, listPlans, getSession } from './src/db/repo';",
-      "import { ensureSeed, listPlans, getSession, loadSettings, saveSettings } from './src/db/repo';",
+      "import { ensureSeed, listPlans, savePlan, getSession } from './src/db/repo';",
+      "import { ensureSeed, listPlans, savePlan, getSession, loadSettings, saveSettings } from './src/db/repo';",
     )
     .replace(
       'window.__booted = true;',

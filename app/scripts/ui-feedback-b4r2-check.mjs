@@ -151,17 +151,46 @@ async function clickByText(text, exact = false) {
 }
 async function wait(ms) { await new Promise((r) => setTimeout(r, ms)); }
 
-/* ── 播种：真实点击创建 V3.2 计划 ── */
-await page.evaluate(() => { window.location.hash = '#/plans'; });
-await wait(600);
-let seeded = await clickByText('使用 V3.2 预设');
-if (!seeded) {
-  seeded = await clickByText('+ 新建');
-  if (seeded) { await wait(300); seeded = await clickByText('从 V3.2 预设新建'); }
-}
-await wait(1200);
+/* ── 播种：显式写入测试计划 A 与 B（不再依赖 V3.2 预设按钮） ── */
+await page.evaluate(() => new Promise((resolve, reject) => {
+  const now = Date.now();
+  const makePlan = (id, name) => ({
+    id,
+    name,
+    cursor: 0,
+    createdAt: now,
+    updatedAt: now,
+    days: [{
+      id: `${id}-day-1`,
+      name: '推日 A',
+      kind: 'train',
+      warmups: [],
+      exercises: [{
+        id: `${id}-ex-1`,
+        name: '自由杠铃卧推',
+        restSec: 120,
+        target: { kind: 'straight', sets: 3, setsMax: 3, repsMin: 8, repsMax: 12, weightMode: 'external', suggestedWeightKg: 60 },
+      }],
+    }],
+  });
+  const open = indexedDB.open('motion-training');
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const db = open.result;
+    const tx = db.transaction(['plans', 'meta'], 'readwrite');
+    tx.objectStore('plans').put(makePlan('b4r2-plan-a', '训练基准计划 A'));
+    tx.objectStore('plans').put(makePlan('b4r2-plan-b', '管理编辑计划 B'));
+    tx.objectStore('meta').put({ key: 'seeded', value: true });
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+  };
+}));
+await page.evaluate(() => { window.location.hash = '#/plans?plan=b4r2-plan-b'; });
+await page.reload({ waitUntil: 'networkidle0' });
+await page.waitForSelector('#manage-plan-select');
+await wait(400);
 const snap0 = await page.evaluate(() => window.__R2_SNAPSHOT__());
-record('seed.plan-created', Array.isArray(snap0.plans) && snap0.plans.length > 0,
+record('seed.plan-created', Array.isArray(snap0.plans) && snap0.plans.length >= 2,
   `plans=${snap0.plans?.length ?? 0}`);
 
 // Permanent fixture: training A is explicitly persisted and differs from newly created managed B.

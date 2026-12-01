@@ -17,7 +17,7 @@ import {
   renamePlan,
 } from '../../domain/planEdit';
 import { MAX_LEGACY_PLAN_NAME, MAX_PLAN_NAME } from '../../domain/limits';
-import { createV32Plan } from '../../domain/presets/v32';
+import { BlankPlanSheet } from '../../ui/BlankPlanSheet';
 import { TemplateImportSheet } from '../../ui/TemplateImportSheet';
 import { atomicDeletePlanWithCurrent } from '../../db/repo';
 import type { Plan, PlanDay } from '../../domain/types';
@@ -52,7 +52,7 @@ export function useFieldOwner(
 }
 
 export function PlansPage() {
-  const { plans, upsertPlan, pushToast, refreshPlans, refreshSettings, settings } = useStore();
+  const { plans, upsertPlan, pushToast, refreshPlans, refreshSettings, settings, setCurrentPlan, exerciseTemplates } = useStore();
   const route = useRoute();
 
   /** 当前正在管理的 planId（null 表示尚未确定，由下方 effect 初始化） */
@@ -134,6 +134,9 @@ export function PlansPage() {
   const [newOpen, setNewOpen] = useState(false);
   const [tplOpen, setTplOpen] = useState(false);
   const [newName, setNewName] = useState('');
+  const [blankOpen, setBlankOpen] = useState(false);
+  const [blankInitName, setBlankInitName] = useState('');
+  const returnToHomeOnFinishRef = useRef(false);
   const [deleteTarget, setDeleteTarget] = useState<Plan | null>(null);
   const [dayDelete, setDayDelete] = useState<{ planId: string; dayId: string; name: string } | null>(null);
   const [dayDeleting, setDayDeleting] = useState(false);
@@ -146,18 +149,6 @@ export function PlansPage() {
       pushToast(err instanceof Error ? `计划未保存：${err.message}` : '计划未保存', 'error');
       return false;
     }
-  }
-
-  function resolveNewPlanName(fallback: string): string | null {
-    const name = newName.trim() || fallback;
-    if (name.length > MAX_PLAN_NAME) {
-      pushToast(
-        `计划名称最多 ${MAX_PLAN_NAME} 个字符（当前 ${name.length}），未创建。`,
-        'error',
-      );
-      return null;
-    }
-    return name;
   }
 
   function currentPlan(planId: string): Plan {
@@ -192,6 +183,14 @@ export function PlansPage() {
         : plans[0]?.id ?? null;
     setManagePlanId(next);
   }, [plans, route, settings.currentPlanId, managePlanId]);
+
+  useEffect(() => {
+    if (route.parts[0] === 'plans' && route.query.get('create') === 'blank') {
+      returnToHomeOnFinishRef.current = route.query.get('from') === 'home';
+      setBlankInitName('');
+      setBlankOpen(true);
+    }
+  }, [route]);
 
   /** 把管理选择写回路由（只改 query，不动训练 settings） */
   useEffect(() => {
@@ -253,10 +252,10 @@ export function PlansPage() {
           训练计划
         </h1>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 'none' }}>
-          <button className="btn btn-sm btn-primary" onClick={() => setNewOpen(true)}>
+          <button className="btn btn-sm btn-primary" data-testid="plans-new-btn" onClick={() => setNewOpen(true)}>
             + 新建
           </button>
-          <button className="btn btn-sm btn-ghost" onClick={() => setTplOpen(true)}>
+          <button className="btn btn-sm btn-ghost" data-testid="plans-import-btn" onClick={() => setTplOpen(true)}>
             导入
           </button>
           <CoachHeaderButton compact />
@@ -312,19 +311,31 @@ export function PlansPage() {
       ) : null}
 
       {!plans.length ? (
-        <div className="empty" style={{ marginTop: 24 }}>
+        <div className="empty" style={{ marginTop: 24 }} data-testid="plans-empty-state">
           <div className="empty-title">还没有计划</div>
-          <p className="empty-body">可以新建空计划，或从 V3.2 预设开始。</p>
-          <button
-            className="btn btn-primary"
-            style={{ marginTop: 16 }}
-            onClick={async () => {
-              const ok = await save(createV32Plan());
-              pushToast(ok ? '已创建 V3.2 计划。' : '创建失败，请重试。', ok ? 'ok' : 'error');
-            }}
-          >
-            使用 V3.2 预设
-          </button>
+          <p className="empty-body">创建一个空白计划并配置训练日与动作，或导入已有 JSON 模板。</p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 16 }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              data-testid="plans-create-first-btn"
+              onClick={() => {
+                returnToHomeOnFinishRef.current = false;
+                setBlankInitName('');
+                setBlankOpen(true);
+              }}
+            >
+              创建第一个计划
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              data-testid="plans-empty-import-btn"
+              onClick={() => setTplOpen(true)}
+            >
+              导入计划模板（JSON）
+            </button>
+          </div>
         </div>
       ) : null}
 
@@ -446,43 +457,41 @@ export function PlansPage() {
         })()
       ) : null}
 
-      <Sheet open={newOpen} title="新建计划" onClose={() => setNewOpen(false)}>
+      <Sheet open={newOpen} title="新建计划" onClose={() => setNewOpen(false)} autoFocusPanel={false}>
         <div className="field">
           <label htmlFor="new-plan-name">计划名称</label>
           <input
             id="new-plan-name"
             className="input"
             value={newName}
-            placeholder="例如：三分化训练计划 V3.2"
+            placeholder="例如：上肢/下肢分化 或 推拉腿计划"
             maxLength={MAX_PLAN_NAME}
             onChange={(e) => setNewName(e.target.value)}
           />
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 14 }}>
           <button
+            type="button"
             className="btn btn-primary"
-            onClick={async () => {
-              const plan = createV32Plan();
-              const resolvedName = resolveNewPlanName(plan.name);
-              if (resolvedName === null) return;
-              const newId = `plan-${Date.now()}`;
-              const ok = await save({ ...plan, name: resolvedName, id: newId });
-              if (!ok) return;
-              setNewName('');
-              setNewOpen(false);
-              if (isAnyDirty()) {
-                setPendingSwitch(newId);
-                setSwitchBlocked(true);
-              } else {
-                setManagePlanId(newId);
+            data-testid="plans-new-blank-btn"
+            onClick={() => {
+              const init = newName.trim();
+              if (init.length > MAX_PLAN_NAME) {
+                pushToast(`计划名称最多 ${MAX_PLAN_NAME} 个字符（当前 ${init.length}），未创建。`, 'error');
+                return;
               }
-              pushToast('已新建计划。');
+              returnToHomeOnFinishRef.current = false;
+              setBlankInitName(init);
+              setNewOpen(false);
+              setBlankOpen(true);
             }}
           >
-            从 V3.2 预设新建
+            新建空白计划（配置名称、训练日与动作）
           </button>
           <button
+            type="button"
             className="btn btn-ghost"
+            data-testid="plans-new-import-btn"
             onClick={() => {
               setNewOpen(false);
               setTplOpen(true);
@@ -490,44 +499,8 @@ export function PlansPage() {
           >
             导入计划模板（JSON）
           </button>
-          <button
-            className="btn btn-ghost"
-            onClick={async () => {
-              const now = Date.now();
-              const resolvedName = resolveNewPlanName('空白计划');
-              if (resolvedName === null) return;
-              const blank: Plan = {
-                id: `plan-${now}`,
-                name: resolvedName,
-                cursor: 0,
-                createdAt: now,
-                updatedAt: now,
-                days: [
-                  {
-                    id: `day-${now}`,
-                    name: '训练日 1',
-                    kind: 'train',
-                    warmups: [],
-                    exercises: [],
-                  },
-                ],
-              };
-              const okBlank = await save(blank);
-              if (!okBlank) return;
-              setNewName('');
-              setNewOpen(false);
-              if (isAnyDirty()) {
-                setPendingSwitch(blank.id);
-                setSwitchBlocked(true);
-              } else {
-                setManagePlanId(blank.id);
-              }
-            }}
-          >
-            新建空白计划（一个空训练日）
-          </button>
           <p style={{ fontSize: 13, color: 'var(--ink-3)', lineHeight: 1.6, margin: 0 }}>
-            修改计划不会影响已经保存的历史训练。
+            确认保存前不会写入空白草稿；修改计划不会影响已经保存的历史训练。
           </p>
         </div>
       </Sheet>
@@ -538,6 +511,9 @@ export function PlansPage() {
         onImported={(imported: Plan) => {
           void refreshPlans();
           if (!imported?.id) return;
+          if (!settings.currentPlanId || plans.length === 0) {
+            void Promise.resolve(setCurrentPlan(imported.id)).catch(() => false);
+          }
           pendingNewPlanIdRef.current = imported.id;
           if (isAnyDirty()) {
             setPendingSwitch(imported.id);
@@ -646,6 +622,48 @@ export function PlansPage() {
           } finally {
             setDayDeleting(false);
           }
+        }}
+      />
+
+      <BlankPlanSheet
+        open={blankOpen}
+        initialName={blankInitName}
+        isFirstPlan={plans.length === 0}
+        templates={exerciseTemplates}
+        onClose={() => {
+          setBlankOpen(false);
+          setBlankInitName('');
+          if (returnToHomeOnFinishRef.current) {
+            returnToHomeOnFinishRef.current = false;
+            navigate('/', true);
+          } else if (route.parts[0] === 'plans' && route.query.get('create') === 'blank') {
+            navigate('/plans', true);
+          }
+        }}
+        onSave={async (nextPlan) => {
+          const ok = await save(nextPlan);
+          if (!ok) return false;
+          if (plans.length === 0 || !settings.currentPlanId) {
+            void Promise.resolve(setCurrentPlan(nextPlan.id)).catch(() => false);
+          }
+          setNewName('');
+          setBlankInitName('');
+          setBlankOpen(false);
+          if (returnToHomeOnFinishRef.current) {
+            returnToHomeOnFinishRef.current = false;
+            pushToast('已保存第一个计划，现在可以开始训练。');
+            navigate('/', true);
+          } else {
+            pendingNewPlanIdRef.current = nextPlan.id;
+            if (isAnyDirty()) {
+              setPendingSwitch(nextPlan.id);
+              setSwitchBlocked(true);
+            } else {
+              setManagePlanId(nextPlan.id);
+            }
+            pushToast('已保存新计划。');
+          }
+          return true;
         }}
       />
     </main>

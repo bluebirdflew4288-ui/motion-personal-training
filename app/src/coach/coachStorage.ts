@@ -216,6 +216,8 @@ export interface CoachStoredMessage {
   receiptIds?: string[];
   draftPlan?: CoachPlanDraft;
   citations?: Array<{ title: string; url: string }>;
+  searchSources?: Array<{ title: string; url: string }>;
+  searchNotice?: string;
   thinkingFallback?: boolean;
   compressed?: boolean;
   isDemo?: boolean;

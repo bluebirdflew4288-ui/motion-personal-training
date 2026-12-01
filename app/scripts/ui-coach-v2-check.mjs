@@ -55,13 +55,41 @@ async function setReactInput(page, selector, val) {
 }
 
 async function sendCoachText(page, text) {
-  await setReactInput(page, SEL('coach-input'), text);
-  await page.click(SEL('coach-send-btn'));
   await page.waitForFunction(
-    () => !document.querySelector('[data-testid="coach-cancel-stream-btn"]'),
+    () => {
+      const input = document.querySelector('[data-testid="coach-input"]');
+      const cancel = document.querySelector('[data-testid="coach-cancel-stream-btn"]');
+      const send = document.querySelector('[data-testid="coach-send-btn"]');
+      return !cancel && Boolean(input && !input.disabled) && Boolean(send);
+    },
     { timeout: 10000 },
   );
-  await sleep(220);
+  const assistantCountBefore = await page.evaluate(
+    () => document.querySelectorAll('[data-testid="coach-pane"] .coach-msg.role-assistant').length,
+  );
+  await setReactInput(page, SEL('coach-input'), text);
+  await page.waitForFunction(
+    (sel) => {
+      const btn = document.querySelector(sel);
+      return Boolean(btn && !btn.disabled);
+    },
+    { timeout: 10000 },
+    SEL('coach-send-btn'),
+  );
+  await page.click(SEL('coach-send-btn'));
+  await page.waitForFunction(
+    (sel, prevCount) => {
+      const cancel = document.querySelector('[data-testid="coach-cancel-stream-btn"]');
+      const send = document.querySelector(sel);
+      const input = document.querySelector('[data-testid="coach-input"]');
+      const curCount = document.querySelectorAll('[data-testid="coach-pane"] .coach-msg.role-assistant').length;
+      return !cancel && Boolean(send) && (input?.value ?? '') === '' && curCount > prevCount;
+    },
+    { timeout: 10000 },
+    SEL('coach-send-btn'),
+    assistantCountBefore,
+  );
+  await sleep(160);
 }
 
 async function readIdbActiveOrLatestSession(page) {
@@ -215,6 +243,49 @@ async function main() {
     await page.setViewport({ width: 390, height: 844, hasTouch: true, isMobile: true });
     await page.goto(appUrl, { waitUntil: 'load' });
     await page.waitForSelector(SEL('coach-header-btn'));
+    await page.evaluate(() => new Promise((resolve, reject) => {
+      const now = Date.now();
+      const plan = {
+        id: 'test-fixture-plan',
+        name: '教练v2显式测试计划',
+        cursor: 0,
+        createdAt: now,
+        updatedAt: now,
+        days: [{
+          id: 'test-day-1',
+          name: '胸 A',
+          kind: 'train',
+          warmups: [],
+          exercises: [
+            {
+              id: 'test-ex-1',
+              name: '双杠臂屈伸',
+              restSec: 120,
+              target: { kind: 'straight', sets: 4, setsMax: 4, repsMin: 8, repsMax: 12, weightMode: 'bodyweight_plus', suggestedWeightKg: 10 },
+            },
+            {
+              id: 'test-ex-2',
+              name: '自由杠铃卧推',
+              restSec: 120,
+              target: { kind: 'straight', sets: 4, setsMax: 4, repsMin: 8, repsMax: 12, weightMode: 'external', suggestedWeightKg: 60 },
+            },
+          ],
+        }],
+      };
+      const req = indexedDB.open('motion-training');
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction(['plans', 'meta'], 'readwrite');
+        tx.objectStore('plans').put(plan);
+        tx.objectStore('meta').put({ key: 'seeded', value: true });
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error); };
+      };
+    }));
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForSelector(SEL('coach-header-btn'));
+    await page.waitForSelector('button.slip');
 
     // 1. 开启一次真实训练
     await page.evaluate(() => {

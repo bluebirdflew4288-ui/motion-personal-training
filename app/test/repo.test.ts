@@ -34,13 +34,11 @@ beforeEach(async () => {
 });
 
 describe('首次启动', () => {
-  it('写入 V3.2 预设，且重复启动不会重复写入', async () => {
+  it('仅写入初始化标记而不自动塞入个人计划，重复启动不写入', async () => {
     expect(await ensureSeed()).toBe(true);
-    const plans = await listPlans();
-    expect(plans).toHaveLength(1);
-    expect(plans[0].name).toBe('三分化训练计划 V3.2');
+    expect(await listPlans()).toHaveLength(0);
     expect(await ensureSeed()).toBe(false);
-    expect(await listPlans()).toHaveLength(1);
+    expect(await listPlans()).toHaveLength(0);
   });
 });
 

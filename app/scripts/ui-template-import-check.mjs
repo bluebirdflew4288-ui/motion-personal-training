@@ -263,18 +263,28 @@ async function caseIt(id, run) {
 await page.goto(`http://127.0.0.1:${port}/#/plans`, { waitUntil: 'domcontentloaded' });
 await waitCond(async () => (await page.$('button')) !== null, '应用未渲染');
 async function resetBaseline() {
-  // 每个用例前重置：清 plans/sessions/settings（保留 meta），reload 后 ensureSeed
-  // 恰播种 1 条 V3.2 —— 这是产品的“不留空库”行为，因此基线恒为 1，可确定。
+  // 每个用例前重置：清 plans/sessions/settings 后写入 1 条显式测试计划基线，确定为 1 条。
   await page.evaluate(
     () =>
       new Promise((resolve, reject) => {
-        const req = indexedDB.open('motion-training', 1);
+        const now = Date.now();
+        const baselinePlan = {
+          id: 'tpl-baseline-plan',
+          name: '模板检查基线计划',
+          cursor: 0,
+          createdAt: now,
+          updatedAt: now,
+          days: [{ id: 'tpl-baseline-day', name: '胸 A', kind: 'train', warmups: [], exercises: [] }],
+        };
+        const req = indexedDB.open('motion-training');
         req.onsuccess = () => {
           const db = req.result;
-          const t = db.transaction(['plans', 'sessions', 'settings'], 'readwrite');
+          const t = db.transaction(['plans', 'sessions', 'settings', 'meta'], 'readwrite');
           t.objectStore('plans').clear();
+          t.objectStore('plans').put(baselinePlan);
           t.objectStore('sessions').clear();
           t.objectStore('settings').clear();
+          t.objectStore('meta').put({ key: 'seeded', value: true });
           t.oncomplete = () => { db.close(); resolve(); };
           t.onerror = () => reject(t.error);
         };
@@ -283,7 +293,6 @@ async function resetBaseline() {
   );
   await page.reload({ waitUntil: 'domcontentloaded' });
   await waitCond(async () => (await page.$('button')) !== null, '重载后未渲染');
-  // 等种子落库并稳定
   let prev = -1;
   let n = 0;
   for (let i = 0; i < 80; i++) {
@@ -292,7 +301,7 @@ async function resetBaseline() {
     if (n >= 1 && n === prev) break;
     prev = n;
   }
-  return n; // 恒为 1（ensureSeed 播种一条）
+  return n;
 }
 
 const baseline0 = await resetBaseline();

@@ -12,7 +12,7 @@ import {
   mergeExerciseCatalog,
   searchExerciseCatalog,
 } from '../domain/exerciseLibrary';
-import { exerciseIdFromName } from '../domain/identity';
+import { exerciseIdFromName, validateExerciseNameBoundary } from '../domain/identity';
 import type { ExerciseTemplate } from '../domain/types';
 
 export interface ExerciseNameSelection {
@@ -46,15 +46,17 @@ export function ExerciseNamePicker({ open, currentName = '', templates, onSelect
   const catalog = useMemo(() => mergeExerciseCatalog(undefined, templates ?? []), [templates]);
   const entries = useMemo(() => searchExerciseCatalog(catalog, query), [catalog, query]);
 
+  const trimmedCustom = customName.trim();
+  const customError = trimmedCustom ? validateExerciseNameBoundary(trimmedCustom) : null;
+
   const select = (selection: ExerciseNameSelection) => {
     onSelect(selection);
     onClose();
   };
 
   const applyCustom = () => {
-    const name = customName.trim();
-    if (!name) return;
-    select({ name, exerciseId: exerciseIdFromName(name), source: 'custom' });
+    if (!trimmedCustom || customError) return;
+    select({ name: trimmedCustom, exerciseId: exerciseIdFromName(trimmedCustom), source: 'custom' });
   };
 
   return (
@@ -89,10 +91,21 @@ export function ExerciseNamePicker({ open, currentName = '', templates, onSelect
                 }
               }}
             />
-            <button className="btn btn-primary" data-testid="name-custom-apply" onClick={applyCustom} disabled={!customName.trim()}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              data-testid="name-custom-apply"
+              onClick={applyCustom}
+              disabled={!trimmedCustom || Boolean(customError)}
+            >
               使用
             </button>
           </div>
+          {customError ? (
+            <p role="alert" data-testid="name-custom-error" style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--brick)' }}>
+              {customError}
+            </p>
+          ) : null}
         </div>
 
         <div style={{ borderTop: '1px solid var(--rule)', paddingTop: 8 }}>

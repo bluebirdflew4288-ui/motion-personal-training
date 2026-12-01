@@ -7,6 +7,7 @@
    · 自定义动作按「规范化名称」生成稳定 ID；不确定的相似名称不合并。 */
 
 import type { Plan, PlanExercise } from './types';
+import { MAX_EXERCISE_ID, MAX_PLAN_NAME } from './limits';
 
 /** 名称规范化：去空白、全角括号转半角、统一大小写 */
 export function normalizeExerciseName(name: string): string {
@@ -127,4 +128,16 @@ export function exerciseIdFromName(name: string): string {
   const preset = PRESET_EXERCISE_IDS[name.trim()];
   if (preset) return preset;
   return `custom:${normalizeExerciseName(name)}`;
+}
+
+/** 校验动作名称与身份长度是否符合备份存储上限（MAX_PLAN_NAME / MAX_EXERCISE_ID）。 */
+export function validateExerciseNameBoundary(rawName: string, explicitId?: string): string | null {
+  const trimmed = rawName.trim();
+  if (!trimmed) return '动作名不能为空';
+  if (trimmed.length > MAX_PLAN_NAME) return `动作名最多 ${MAX_PLAN_NAME} 个字符`;
+  const id = explicitId ?? exerciseIdFromName(trimmed);
+  if (id.length > MAX_EXERCISE_ID) {
+    return `名称过长：生成的动作身份超出可存储上限（最多 ${MAX_EXERCISE_ID} 字符），请缩短名称`;
+  }
+  return null;
 }

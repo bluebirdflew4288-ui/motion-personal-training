@@ -108,6 +108,8 @@ interface CoachUiMessage {
   receiptIds?: string[];
   draftPlan?: CoachPlanDraft;
   citations?: CoachCitation[];
+  searchSources?: CoachCitation[];
+  searchNotice?: string;
   thinkingFallback?: boolean;
   compressed?: boolean;
   streaming?: boolean;
@@ -205,6 +207,8 @@ function storedToUiMessage(m: CoachStoredMessage): CoachUiMessage {
     receiptIds: m.receiptIds,
     draftPlan: m.draftPlan,
     citations: m.citations,
+    searchSources: m.searchSources,
+    searchNotice: m.searchNotice,
     thinkingFallback: m.thinkingFallback,
     compressed: m.compressed,
     isDemo: m.isDemo,
@@ -223,6 +227,8 @@ function uiToStoredMessage(m: CoachUiMessage): CoachStoredMessage {
     receiptIds: m.receiptIds,
     draftPlan: m.draftPlan,
     ...(m.citations?.length ? { citations: m.citations } : {}),
+    ...(m.searchSources?.length ? { searchSources: m.searchSources } : {}),
+    ...(m.searchNotice ? { searchNotice: m.searchNotice } : {}),
     thinkingFallback: m.thinkingFallback,
     ...(m.compressed ? { compressed: true } : {}),
     isDemo: m.isDemo,
@@ -765,7 +771,7 @@ export function CoachPane() {
   const plusMenuRef = useRef<HTMLDivElement | null>(null);
   const plusBtnRef = useRef<HTMLButtonElement | null>(null);
   const modelPanelRef = useRef<HTMLDivElement | null>(null);
-  const modelPillRef = useRef<HTMLButtonElement | null>(null);
+  const modelPillRef = useRef<HTMLDivElement | null>(null);
   const miniPanelRef = useRef<HTMLDivElement | null>(null);
   const previewLayerId = useId();
   const menuLayerId = useId();
@@ -1927,6 +1933,16 @@ export function CoachPane() {
           prev.map((m) => (m.id === assistantMsgId ? { ...m, citations } : m)),
         );
       },
+      onSearchSources: (searchSources) => {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === assistantMsgId ? { ...m, searchSources } : m)),
+        );
+      },
+      onSearchNotice: (searchNotice) => {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === assistantMsgId ? { ...m, searchNotice } : m)),
+        );
+      },
       requestTitle: needsTitle,
       onTitle: (title) => { if (needsTitle) nameThread(title); },
       onThinkingFallback: () => {
@@ -1977,7 +1993,9 @@ export function CoachPane() {
                     : res.text,
                   receiptIds: res.receipts.length ? res.receipts.map((r) => r.id) : m.receiptIds,
                   draftPlan: m.draftPlan ?? res.draftPlan,
-                  citations: res.citations?.length ? res.citations : m.citations,
+                  citations: res.citations?.length ? res.citations : undefined,
+                  searchSources: res.searchSources?.length ? res.searchSources : m.searchSources,
+                  searchNotice: res.searchNotice ?? m.searchNotice,
                 }
               : m,
           );
@@ -2636,22 +2654,58 @@ export function CoachPane() {
             </div>
             {m.thinkingFallback && <small className="coach-inline-note">本次使用模型默认</small>}
 
-            {m.role === 'assistant' && m.citations?.length ? (
-              <div className="coach-citations" data-testid="coach-citations">
-                {m.citations.map((c) => (
-                  <a
-                    key={c.url}
-                    className="coach-citation-chip"
-                    href={c.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={c.url}
-                  >
-                    ↗ {c.title}
-                  </a>
-                ))}
-              </div>
-            ) : null}
+            {m.role === 'assistant' && (() => {
+              const cited = m.citations ?? [];
+              const citedUrls = new Set(cited.map((c) => c.url));
+              const uncitedSources = (m.searchSources ?? []).filter((s) => !citedUrls.has(s.url));
+              const hasAnyLinks = cited.length > 0 || uncitedSources.length > 0;
+              if (!hasAnyLinks && !m.searchNotice) return null;
+              return (
+                <div className="coach-sources-block">
+                  {cited.length > 0 && (
+                    <div className="coach-citations" data-testid="coach-citations">
+                      <span className="coach-sources-label is-cited">实际引用</span>
+                      {cited.map((c) => (
+                        <a
+                          key={c.url}
+                          className="coach-citation-chip is-cited"
+                          href={c.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={c.url}
+                        >
+                          ↗ {c.title}
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                  {uncitedSources.length > 0 && (
+                    <div className="coach-search-sources" data-testid="coach-search-sources">
+                      <span className="coach-sources-label">
+                        {cited.length > 0 ? '其他检索来源' : '检索到的来源（未直接引用）'}
+                      </span>
+                      {uncitedSources.map((s) => (
+                        <a
+                          key={s.url}
+                          className="coach-citation-chip is-source"
+                          href={s.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={s.url}
+                        >
+                          · {s.title}
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                  {!hasAnyLinks && m.searchNotice && (
+                    <small className="coach-inline-note coach-search-empty-hint" data-testid="coach-search-empty-hint">
+                      {m.searchNotice}
+                    </small>
+                  )}
+                </div>
+              );
+            })()}
 
             {m.draftPlan && (
               <CoachDraftCard draft={m.draftPlan} busy={confirmingDrafts.includes(m.id)}
@@ -3017,6 +3071,11 @@ export function CoachPane() {
                       </button>
                     ))}
                   </div>
+                  {online && levels.length === 0 && (
+                    <div className="coach-inline-note" data-testid="coach-thinking-unsupported">
+                      当前模型未声明可调思考档位，将按模型默认方式请求。
+                    </div>
+                  )}
                 </div>
               ) : null}
 
@@ -3060,24 +3119,47 @@ export function CoachPane() {
         })()}
 
         <div className="coach-composer-status">
-          <button
-            ref={modelPillRef}
-            type="button"
-            className="coach-status-pill"
-            data-testid="coach-status-model-pill"
-            aria-expanded={plusSubPanel !== 'none'}
-            title={activeModelLabel}
-            onClick={() => {
-              setPlusMenuOpen(false);
-              setContextPopoverOpen(false);
-              setPlusSubPanel((current) => (current === 'none' ? 'model' : 'none'));
-            }}
-          >
-            <span className="coach-status-model-txt">
-              {activeModelLabel}{online ? ' · ' + coachThinkingLabel(thinkingDepth) : ''}
-            </span>
-            <span className="coach-status-caret" aria-hidden="true">▾</span>
-          </button>
+          <div ref={modelPillRef} className="coach-status-pill" data-testid="coach-status-pill-group">
+            <button
+              type="button"
+              className={`coach-status-seg coach-status-model-btn${plusSubPanel === 'model' ? ' is-open' : ''}`}
+              data-testid="coach-status-model-pill"
+              aria-label={`切换模型，当前 ${activeModelLabel}`}
+              aria-expanded={plusSubPanel === 'model'}
+              title={activeModelLabel}
+              onClick={() => {
+                setPlusMenuOpen(false);
+                setContextPopoverOpen(false);
+                setPlusSubPanel((current) => (current === 'model' ? 'none' : 'model'));
+              }}
+            >
+              <span className="coach-status-model-txt">{activeModelLabel}</span>
+              {!online && (
+                <span className="coach-status-caret" aria-hidden="true">▾</span>
+              )}
+            </button>
+            {online && (
+              <>
+                <span className="coach-status-sep" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  className={`coach-status-seg coach-status-thinking-btn${plusSubPanel === 'thinking' ? ' is-open' : ''}`}
+                  data-testid="coach-status-thinking-pill"
+                  aria-label={`思考档位，当前 ${coachThinkingLabel(thinkingDepth)}`}
+                  aria-expanded={plusSubPanel === 'thinking'}
+                  title={`思考档位：${coachThinkingLabel(thinkingDepth)}`}
+                  onClick={() => {
+                    setPlusMenuOpen(false);
+                    setContextPopoverOpen(false);
+                    setPlusSubPanel((current) => (current === 'thinking' ? 'none' : 'thinking'));
+                  }}
+                >
+                  <span className="coach-status-thinking-txt">{coachThinkingLabel(thinkingDepth)}</span>
+                  <span className="coach-status-caret" aria-hidden="true">▾</span>
+                </button>
+              </>
+            )}
+          </div>
           <div className="coach-status-right">
             <button
               type="button"

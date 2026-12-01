@@ -425,6 +425,55 @@ async function main() {
     await page.setViewport({ width: 390, height: 844, hasTouch: true, isMobile: true });
     await page.goto(appUrl, { waitUntil: 'load' });
     await page.waitForSelector(SEL('coach-header-btn'));
+    await page.evaluate(() => new Promise((resolve, reject) => {
+      const now = Date.now();
+      const plan = {
+        id: 'test-v023-plan',
+        name: 'v023显式测试计划',
+        cursor: 0,
+        createdAt: now,
+        updatedAt: now,
+        days: [{
+          id: 'test-v023-day-1',
+          name: '胸 A',
+          kind: 'train',
+          warmups: [],
+          exercises: [
+            {
+              id: 'test-ex-1',
+              name: '双杠臂屈伸',
+              restSec: 120,
+              target: { kind: 'straight', sets: 4, setsMax: 4, repsMin: 8, repsMax: 12, weightMode: 'bodyweight_plus', suggestedWeightKg: 10 },
+            },
+            {
+              id: 'test-ex-2',
+              name: '自由杠铃卧推',
+              restSec: 120,
+              target: { kind: 'straight', sets: 4, setsMax: 4, repsMin: 8, repsMax: 12, weightMode: 'external', suggestedWeightKg: 60 },
+            },
+            {
+              id: 'test-ex-3',
+              name: '哑铃上斜卧推',
+              restSec: 120,
+              target: { kind: 'straight', sets: 4, setsMax: 4, repsMin: 8, repsMax: 12, weightMode: 'external', suggestedWeightKg: 20 },
+            },
+          ],
+        }],
+      };
+      const req = indexedDB.open('motion-training');
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction(['plans', 'meta'], 'readwrite');
+        tx.objectStore('plans').put(plan);
+        tx.objectStore('meta').put({ key: 'seeded', value: true });
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error); };
+      };
+    }));
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForSelector(SEL('coach-header-btn'));
+    await page.waitForSelector('button.slip');
 
     // 1. 开启一次真实训练并生成前 10 组真实动作-组次目标队列
     await page.evaluate(() => {

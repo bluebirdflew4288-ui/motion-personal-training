@@ -20,6 +20,7 @@ import {
   validateBackup,
 } from '../src/db/repo';
 import { __resetDbHandle, idbClear } from '../src/db/idb';
+import { validateExerciseNameBoundary } from '../src/domain/identity';
 import { createV32Plan } from '../src/domain/presets/v32';
 import type { BackupPayload } from '../src/db/repo';
 
@@ -45,18 +46,21 @@ beforeEach(async () => {
   await wipe();
 });
 
-describe('item 5 · ensureSeed 只首次播种', () => {
-  it('首次启动播种一次，重复启动不重复', async () => {
+describe('item 5 · ensureSeed 仅打初始化标记（新装空白，兼容老库与清空）', () => {
+  it('新装空库：首次初始化写入 seeded=true 且 plans=0，重复启动不写入', async () => {
     expect(await ensureSeed()).toBe(true);
-    expect(await listPlans()).toHaveLength(1);
+    expect(await getMeta('seeded')).toBe(true);
+    expect(await listPlans()).toHaveLength(0);
     expect(await ensureSeed()).toBe(false);
-    expect(await listPlans()).toHaveLength(1);
+    expect(await listPlans()).toHaveLength(0);
   });
 
-  it('删除最后一个计划后重启：保持为空（不再注入预设）', async () => {
+  it('创建计划并删除最后一个计划后重启：保持 0 条（不再注入预设）', async () => {
     expect(await ensureSeed()).toBe(true);
-    const [p] = await listPlans();
-    await deletePlan(p.id);
+    const custom = createV32Plan(NOW);
+    await savePlan(custom);
+    expect(await listPlans()).toHaveLength(1);
+    await deletePlan(custom.id);
     expect(await listPlans()).toHaveLength(0);
 
     // 模拟下一次启动
@@ -66,8 +70,9 @@ describe('item 5 · ensureSeed 只首次播种', () => {
     expect(await listPlans()).toHaveLength(0);
   });
 
-  it('恢复合法空备份后重启：保持为空', async () => {
+  it('恢复合法空备份后重启：保持 0 条', async () => {
     expect(await ensureSeed()).toBe(true);
+    await savePlan(createV32Plan(NOW));
     const payload = emptyBackup();
     expect(validateBackup(payload).ok).toBe(true);
     await restoreBackup(payload);
@@ -77,7 +82,7 @@ describe('item 5 · ensureSeed 只首次播种', () => {
     expect(await listPlans()).toHaveLength(0);
   });
 
-  it('老库有旧计划但缺 seeded 标记：只补标记，不重复注入、不覆盖', async () => {
+  it('老库有旧计划但缺 seeded 标记：只补标记，原有 V3.2 完整保留且不重复写入', async () => {
     const plan = createV32Plan(NOW);
     await savePlan(plan);
     expect(await getMeta('seeded')).toBeUndefined();
@@ -86,8 +91,53 @@ describe('item 5 · ensureSeed 只首次播种', () => {
     const plans = await listPlans();
     expect(plans).toHaveLength(1);
     expect(plans[0].id).toBe(plan.id);
+    expect(plans[0].days).toHaveLength(plan.days.length);
     expect(await getMeta('seeded')).toBe(true);
     expect(await ensureSeed()).toBe(false);
     expect(await listPlans()).toHaveLength(1);
+  });
+
+  it('自定义动作超长名称受 MAX_EXERCISE_ID/MAX_PLAN_NAME 拦截，合法动作可写入并被备份校验通过', async () => {
+    const tooLongForId = 'a'.repeat(154); // 'custom:' (7) + 154 = 161 > 160
+    const err = validateExerciseNameBoundary(tooLongForId);
+    expect(err).toContain('160');
+
+    const okName = 'a'.repeat(153); // 'custom:' (7) + 153 = 160 === MAX_EXERCISE_ID
+    expect(validateExerciseNameBoundary(okName)).toBeNull();
+
+    const plan = createV32Plan(NOW);
+    plan.id = 'custom-long-ok';
+    plan.days = [
+      {
+        id: 'd1',
+        name: '训练日 1',
+        kind: 'train',
+        warmups: [],
+        exercises: [
+          {
+            id: 'e1',
+            name: okName,
+            exerciseId: `custom:${okName}`,
+            restSec: 120,
+            target: {
+              kind: 'straight',
+              sets: 3,
+              setsMax: 3,
+              repsMin: 8,
+              repsMax: 12,
+              weightMode: 'external',
+              suggestedWeightKg: null,
+            },
+          },
+        ],
+      },
+    ];
+    await savePlan(plan);
+    const payload = {
+      ...emptyBackup(),
+      counts: { plans: 1, sessions: 0, activeSessions: 0, exerciseTemplates: 0 },
+      data: { plans: [plan], sessions: [], settings: [DEFAULT_SETTINGS], exerciseTemplates: [] },
+    };
+    expect(validateBackup(payload).ok).toBe(true);
   });
 });

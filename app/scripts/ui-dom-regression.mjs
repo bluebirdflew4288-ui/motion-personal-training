@@ -32,7 +32,7 @@ import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
 import puppeteer from 'puppeteer-core';
-import { draftEntry, historyEntry, restEntry, nativeBoundary } from './dom-regression/entries.mjs';
+import { draftEntry, historyEntry, restEntry, nativeBoundary, firstPlanEntry } from './dom-regression/entries.mjs';
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_CHROME = process.platform === 'darwin'
@@ -51,6 +51,7 @@ const ALL_SUITES = [
   'history-dirty',
   'rest-web',
   'rest-native',
+  'first-plan',
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -66,7 +67,9 @@ async function runSingleSuite(suiteName, baseEvidenceDir) {
       ? draftEntry
       : suiteName.startsWith('history')
         ? historyEntry
-        : restEntry;
+        : suiteName === 'first-plan'
+          ? firstPlanEntry
+          : restEntry;
 
   const plugins =
     suiteName === 'rest-native'
@@ -1009,6 +1012,223 @@ async function runSingleSuite(suiteName, baseEvidenceDir) {
         { s, databaseNote: dbData.note },
       );
       await p2.close();
+    }
+
+    if (suiteName === 'first-plan') {
+      const setReactValue = async (selector, val) => {
+        await page.waitForSelector(selector);
+        await page.evaluate((s, v) => {
+          const el = document.querySelector(s);
+          if (!el) throw new Error('missing input: ' + s);
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          el.focus();
+          setter.call(el, v);
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        }, selector, val);
+      };
+      const clickSel = async (selector) => {
+        await page.waitForSelector(selector);
+        await page.click(selector);
+      };
+      const dbSnapshot = () =>
+        page.evaluate(async () => ({
+          plans: await window.__firstPlanApi.listPlans(),
+          seeded: await window.__firstPlanApi.getMeta('seeded'),
+        }));
+
+      await page.setViewport({ width: 390, height: 844, hasTouch: true, isMobile: true });
+      await page.goto(`${baseUrl}/#/`, { waitUntil: 'load' });
+      await page.waitForSelector('[data-testid="home-create-first-plan-btn"]');
+
+      // 1. 新装空库：0 条计划、已标 seeded、保留教练入口、无 V3.2 入口或示例
+      const freshSnap = await dbSnapshot();
+      const homeText = await page.evaluate(() => document.body.innerText || '');
+      const hasCoachHeaderOnEmptyHome = Boolean(await page.$('[data-testid="coach-header-btn"]'));
+      check(
+        'fresh install keeps plans=0, sets seeded=true, keeps coach header, and hides V3.2',
+        freshSnap.plans.length === 0 && freshSnap.seeded === true && hasCoachHeaderOnEmptyHome && !homeText.includes('V3.2'),
+        { planCount: freshSnap.plans.length, seeded: freshSnap.seeded, hasCoachHeaderOnEmptyHome },
+      );
+
+      // 2. 首页「创建第一个计划」填写后取消：中途 0 写库、取消后 plans 仍 0、Plans 空态与 +新建无 V3.2
+      await clickSel('[data-testid="home-create-first-plan-btn"]');
+      await page.waitForSelector('[data-testid="blank-plan-sheet"]');
+      await setReactValue('[data-testid="first-plan-name-input"]', '未保存草稿');
+      await setReactValue('[data-testid="first-plan-day-name-0"]', '草稿日');
+      await clickSel('[data-testid="first-plan-add-ex-0"]');
+      await page.waitForSelector('[data-testid="exercise-name-picker"]');
+      await clickSel('[data-testid="name-option-0"]');
+      await page.waitForSelector('[data-testid="first-plan-day-0-ex-0"]');
+      const midDraftSnap = await dbSnapshot();
+      await clickSel('[data-testid="first-plan-cancel-btn"]');
+      await page.waitForSelector('[data-testid="home-create-first-plan-btn"]');
+      const afterCancelSnap = await dbSnapshot();
+      await page.reload({ waitUntil: 'load' });
+      await page.waitForSelector('[data-testid="home-create-first-plan-btn"]');
+      const afterCancelReloadSnap = await dbSnapshot();
+      check(
+        'cancelling first-plan creation leaves 0 plans before and after reload',
+        midDraftSnap.plans.length === 0 &&
+          afterCancelSnap.plans.length === 0 &&
+          afterCancelReloadSnap.plans.length === 0,
+        {
+          mid: midDraftSnap.plans.length,
+          afterCancel: afterCancelSnap.plans.length,
+          afterReload: afterCancelReloadSnap.plans.length,
+        },
+      );
+
+      await clickSel('[data-testid="home-go-plans-btn"]');
+      await page.waitForSelector('[data-testid="plans-empty-state"]');
+      const plansEmptyText = await page.evaluate(() => document.body.innerText || '');
+      await clickSel('[data-testid="plans-new-btn"]');
+      await page.waitForSelector('[data-testid="plans-new-blank-btn"]');
+      const newSheetText = await page.evaluate(() => ({
+        text: document.body.innerText || '',
+        placeholder: document.querySelector('#new-plan-name')?.getAttribute('placeholder') || '',
+      }));
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[data-testid="plans-new-blank-btn"]'));
+      check(
+        'plans empty state and new-plan sheet have no V3.2 entry or placeholder',
+        !plansEmptyText.includes('V3.2') &&
+          !newSheetText.text.includes('V3.2') &&
+          !newSheetText.placeholder.includes('V3.2'),
+        newSheetText,
+      );
+
+      // 3. 首页直达创建首个多日计划（超长动作名被拦+改短后保存；第1日无动作而第2日有动作，保存后默认可开始第2日）
+      await page.evaluate(() => { window.location.hash = '#/'; });
+      await page.waitForSelector('[data-testid="home-create-first-plan-btn"]');
+      await clickSel('[data-testid="home-create-first-plan-btn"]');
+      await page.waitForSelector('[data-testid="blank-plan-sheet"]');
+      const disabledBeforeEx = await page.$eval('[data-testid="first-plan-save-btn"]', (el) => el.disabled);
+      await setReactValue('[data-testid="first-plan-name-input"]', '我的首个计划');
+      await setReactValue('[data-testid="first-plan-day-name-0"]', '空训练日');
+      await clickSel('[data-testid="first-plan-add-day-btn"]');
+      await page.waitForSelector('[data-testid="first-plan-day-name-1"]');
+      await setReactValue('[data-testid="first-plan-day-name-1"]', '推胸训练');
+      await clickSel('[data-testid="first-plan-add-ex-1"]');
+      await page.waitForSelector('[data-testid="exercise-name-picker"]');
+      await setReactValue('[data-testid="name-custom-input"]', 'a'.repeat(160));
+      await page.waitForSelector('[data-testid="name-custom-error"]');
+      const blockedLongName = await page.$eval('[data-testid="name-custom-apply"]', (el) => el.disabled);
+      await setReactValue('[data-testid="name-search"]', '卧推');
+      await clickSel('[data-testid="name-option-0"]');
+      await page.waitForSelector('[data-testid="first-plan-day-1-ex-0"]');
+      const enabledAfterEx = await page.$eval('[data-testid="first-plan-save-btn"]', (el) => !el.disabled);
+      await clickSel('[data-testid="first-plan-save-btn"]');
+      await page.waitForSelector('button.slip');
+      const createdSnap = await dbSnapshot();
+      const backHomeHash = await page.evaluate(() => window.location.hash);
+      await page.evaluate(() => {
+        const slip = Array.from(document.querySelectorAll('button.slip')).find((b) => b.textContent?.includes('组'));
+        slip?.click();
+      });
+      await page.waitForFunction(() =>
+        Array.from(document.querySelectorAll('button')).some((b) => b.textContent?.trim() === '开始训练'),
+      );
+      await page.evaluate(() => {
+        const btn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === '开始训练');
+        btn?.click();
+      });
+      await page.waitForFunction(() => window.location.hash.startsWith('#/session/'));
+      await page.waitForSelector('[data-coach-ex-id]');
+      await page.reload({ waitUntil: 'load' });
+      await page.waitForSelector('[data-testid="coach-header-btn"]');
+      const afterStartReloadSnap = await dbSnapshot();
+      check(
+        'first plan creation blocks >160 custom exerciseId, defaults cursor to non-empty day, starts training, and persists across reload',
+        disabledBeforeEx &&
+          blockedLongName &&
+          enabledAfterEx &&
+          (backHomeHash === '#/' || backHomeHash === '') &&
+          createdSnap.plans.length === 1 &&
+          createdSnap.plans[0].name === '我的首个计划' &&
+          createdSnap.plans[0].cursor === 1 &&
+          createdSnap.plans[0].days[1].name === '推胸训练' &&
+          createdSnap.plans[0].days[1].exercises.length === 1 &&
+          afterStartReloadSnap.plans.length === 1,
+        {
+          blockedLongName,
+          cursor: createdSnap.plans[0]?.cursor,
+          planCount: createdSnap.plans.length,
+          afterReloadCount: afterStartReloadSnap.plans.length,
+          backHomeHash,
+        },
+      );
+
+      // 4. 经真实 UI 返回首页 → 点底部主导航「计划」→ 等 Plans 独有元素再点该计划的删除 → 重启保持 0 条
+      await clickSel('[aria-label="返回"]');
+      await page.waitForSelector('a[href="#/plans"]');
+      await clickSel('a[href="#/plans"]');
+      await page.waitForSelector('[data-testid="plans-new-btn"]');
+      await page.waitForSelector('#manage-plan-select');
+      await page.waitForFunction(() => {
+        const slip = document.querySelector('main.page section.slip');
+        return Boolean(
+          slip && Array.from(slip.querySelectorAll('button')).some((b) => b.textContent?.trim() === '删除'),
+        );
+      });
+      await page.evaluate(() => {
+        const slip = document.querySelector('main.page section.slip');
+        const btn = slip
+          ? Array.from(slip.querySelectorAll('button')).find((b) => b.textContent?.trim() === '删除')
+          : null;
+        btn?.click();
+      });
+      await page.waitForFunction(() =>
+        Array.from(document.querySelectorAll('button')).some((b) => b.textContent?.trim() === '删除计划'),
+      );
+      await page.evaluate(() => {
+        const btn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === '删除计划');
+        btn?.click();
+      });
+      await page.waitForSelector('[data-testid="plans-empty-state"]');
+      await page.reload({ waitUntil: 'load' });
+      await page.waitForSelector('[data-testid="plans-empty-state"]');
+      const afterDeleteAllSnap = await dbSnapshot();
+      check(
+        'deleting last plan keeps plans=0 after reload',
+        afterDeleteAllSnap.plans.length === 0 && afterDeleteAllSnap.seeded === true,
+        { planCount: afterDeleteAllSnap.plans.length, seeded: afterDeleteAllSnap.seeded },
+      );
+
+      // 5. 老库模拟升级（已有 V3.2 但缺 seeded 标记）：重启补齐 seeded=true 且原 V3.2 完整保留
+      await page.evaluate(() => {
+        window.location.hash = '#/';
+        return window.__firstPlanApi.seedLegacyV32WithoutSeedMark();
+      });
+      await page.reload({ waitUntil: 'load' });
+      await page.waitForSelector('button.slip');
+      const legacyUpgradeSnap = await dbSnapshot();
+      check(
+        'legacy V3.2 DB without seeded mark preserves V3.2 intact and sets seeded=true',
+        legacyUpgradeSnap.seeded === true &&
+          legacyUpgradeSnap.plans.length === 1 &&
+          legacyUpgradeSnap.plans[0].id === 'plan-v32' &&
+          legacyUpgradeSnap.plans[0].days.length === 8,
+        {
+          planCount: legacyUpgradeSnap.plans.length,
+          id: legacyUpgradeSnap.plans[0]?.id,
+          days: legacyUpgradeSnap.plans[0]?.days?.length,
+          seeded: legacyUpgradeSnap.seeded,
+        },
+      );
+
+      // 6. 空备份恢复后重启：plans 保持 0 条且不注入预设
+      await page.evaluate(() => {
+        window.location.hash = '#/';
+        return window.__firstPlanApi.restoreEmptyBackup();
+      });
+      await page.reload({ waitUntil: 'load' });
+      await page.waitForSelector('[data-testid="home-create-first-plan-btn"]');
+      const afterEmptyRestoreSnap = await dbSnapshot();
+      check(
+        'restoring empty backup keeps plans=0 after reload',
+        afterEmptyRestoreSnap.plans.length === 0 && afterEmptyRestoreSnap.seeded === true,
+        { planCount: afterEmptyRestoreSnap.plans.length, seeded: afterEmptyRestoreSnap.seeded },
+      );
     }
 
     check('no uncaught browser errors', result.errors.length === 0, result.errors);

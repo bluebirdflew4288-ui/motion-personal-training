@@ -7,10 +7,10 @@ android {
         applicationId "app.motion.personal"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        // 版本身份：0.2.3 / versionCode 24（AI 教练确定性事务幂等 + 三协议原生适配 + 三层前缀缓存与真实计费账单）。
+        // 版本身份：0.2.3 / versionCode 25（新装空白首计划引导 + 教练双入口与搜索相关性；同签覆盖 code 24）。
         // applicationId 固定为 app.motion.personal，
         // 不因测试版本更换包名（同包名才能覆盖安装并保住 IndexedDB 数据）。
-        versionCode 24
+        versionCode 25
         versionName "0.2.3"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {

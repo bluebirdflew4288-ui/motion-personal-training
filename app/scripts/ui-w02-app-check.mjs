@@ -35,6 +35,7 @@ import { createRoot } from 'react-dom/client';
 import { StoreProvider } from './src/store';
 import { App } from './src/App';
 import { ensureSeed, getPlan, getSession, listPlans, savePlan, saveSession } from './src/db/repo';
+import { createV32Plan } from './src/domain/presets/v32';
 import { createSession } from './src/domain/session';
 import { atomicCreateSession } from './src/db/tx';
 import { navigate } from './src/lib/router';
@@ -86,7 +87,11 @@ async function boot() {
     return;
   }
   await ensureSeed();
-  const plans = await listPlans();
+  let plans = await listPlans();
+  if (!plans.length) {
+    await savePlan(createV32Plan());
+    plans = await listPlans();
+  }
   const plan = structuredClone(plans[0]);
   plan.id = 'w02-plan';
   const day = plan.days[0];

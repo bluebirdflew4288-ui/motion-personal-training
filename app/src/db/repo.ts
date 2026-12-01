@@ -14,7 +14,6 @@ import {
   StorageError,
 } from './idb';
 import { MAX_LEGACY_PLAN_NAME, MAX_PLAN_NAME } from '../domain/limits';
-import { createV32Plan } from '../domain/presets/v32';
 import { validateDataDeep } from './validate';
 import { detectLegacyShape, deriveGroupsFrom, migrateLegacyData, validateLegacyShape } from './migrate';
 import { exerciseIdFromName, resolveExerciseId } from '../domain/identity';
@@ -667,25 +666,19 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
 
 /* ── 首次启动 ─────────────────────────── */
 
-/** 首次启动写入 V3.2 预设；已有计划时不动。返回是否初始化过。 */
 /**
- * 首次启动初始化。
+ * 首次启动初始化标记。
  *
- * <p>item 5：用初始化标记 `seeded` 严格区分「从未初始化」与「用户主动清空」：
- *   · 已 `seeded` → **永不**再注入预设（删掉最后一个计划、或恢复合法空备份后，
- *     后续每次启动都保持为空，尊重用户选择）；
- *   · 未 `seeded` → 首次启动：无计划才写入 V3.2；已有计划（老库缺标记）只补标记，
- *     不重复注入、不覆盖用户数据。
+ * 仅在未标记时写入 `seeded = true`，不主动写入个人预设计划：
+ *   · 新装空库：写 `seeded = true`，plans 保持 0 条，交给首页/计划页空白引导；
+ *   · 老库已有计划但缺 `seeded` 标记：补写 `seeded = true`，原计划与数据原样保留；
+ *   · 已 `seeded`（含空备份恢复、用户删光全部计划后重启）：直接返回 false，绝不注入预设。
  *
- * @returns 本次是否**执行了初始化流程**（首次启动或缺标记补写）。
+ * @returns 本次是否写入初始化标记。
  */
 export async function ensureSeed(): Promise<boolean> {
   const seeded = await getMeta<boolean>('seeded');
   if (seeded) return false;
-  const plans = await listPlans();
-  if (!plans.length) {
-    await savePlan(createV32Plan());
-  }
   await setMeta('seeded', true);
   return true;
 }

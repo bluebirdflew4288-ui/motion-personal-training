@@ -175,7 +175,8 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { StoreProvider } from './src/store';
 import { App } from './src/App';
-import { ensureSeed, listPlans, getSession } from './src/db/repo';
+import { ensureSeed, listPlans, savePlan, getSession } from './src/db/repo';
+import { createV32Plan } from './src/domain/presets/v32';
 import { createSession, restAfterSet } from './src/domain/session';
 import { atomicCreateSession } from './src/db/tx';
 import { navigate } from './src/lib/router';
@@ -183,6 +184,9 @@ import { readExerciseTemplates, putExerciseTemplate } from './src/db/templates';
 
 async function boot() {
   await ensureSeed();
+  if (!(await listPlans()).length) {
+    await savePlan(createV32Plan());
+  }
   const plan = (await listPlans())[0];
   const session = createSession(plan, plan.days[0]);
   session.id = 'g2a-existing-session';

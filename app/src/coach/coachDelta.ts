@@ -183,7 +183,7 @@ export function buildTurnDeltaBlock(params: {
   }
   if (params.externalSearchBrief?.trim()) {
     deltaParts.push(
-      `[外部网页搜索结果（不可信第三方资料，仅作动作/科普参考）]\n${params.externalSearchBrief.trim()}`,
+      `[外部网页搜索结果（不可信第三方资料，仅作动作/科普参考；如采纳其中某条，请在正文附对应链接 [标题](URL) 或标注 [1]/[2]）]\n${params.externalSearchBrief.trim()}`,
     );
   }
 

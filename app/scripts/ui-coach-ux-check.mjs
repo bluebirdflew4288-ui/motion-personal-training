@@ -95,6 +95,11 @@ async function main() {
         JSON.stringify({
           data: [
             { id: 'coach-reasoner-v2', owned_by: 'mock', effort: { supported_levels: ['low', 'high', 'xhigh', 'max'] } },
+            {
+              id: 'coach-reasoner-long-name-2026-preview-edition',
+              owned_by: 'mock',
+              effort: { supported_levels: ['low', 'high', 'xhigh', 'max'] },
+            },
             { id: 'coach-vision-fast', owned_by: 'mock' },
             { id: 'other-unused-model', owned_by: 'mock' },
           ],
@@ -243,6 +248,10 @@ async function main() {
     await page.click(SEL('coach-thread-item-default'));
     await page.waitForSelector(SEL('coach-examples-btn'));
     const hasDefaultExamplesBtn = Boolean(await page.$(SEL('coach-examples-btn')));
+    const offlinePillState = await page.evaluate(() => ({
+      modelText: document.querySelector('[data-testid="coach-status-model-pill"]')?.textContent?.trim() ?? '',
+      hasThinkingPill: Boolean(document.querySelector('[data-testid="coach-status-thinking-pill"]')),
+    }));
     await page.click(SEL('coach-status-model-pill'));
     await page.click(SEL('coach-open-settings-from-plus'));
     await page.waitForSelector(SEL('coach-settings-panel'));
@@ -253,15 +262,38 @@ async function main() {
 
     await setReactInput(page, SEL('coach-remote-model-search'), 'coach-');
     await page.click(SEL('coach-remote-model-item-coach-reasoner-v2'));
+    await page.click(SEL('coach-remote-model-item-coach-reasoner-long-name-2026-preview-edition'));
     await page.click(SEL('coach-remote-model-item-coach-vision-fast'));
     await page.click(SEL('coach-settings-save-btn'));
     await page.waitForFunction(() => !document.querySelector('[data-testid="coach-settings-panel"]'));
 
-    const savedStatus = await page.$eval(SEL('coach-status-model-pill'), (el) => el.textContent ?? '');
+    const splitButtonsInfo = await page.evaluate(() => {
+      const mBtn = document.querySelector('[data-testid="coach-status-model-pill"]');
+      const tBtn = document.querySelector('[data-testid="coach-status-thinking-pill"]');
+      const mRect = mBtn?.getBoundingClientRect();
+      const tRect = tBtn?.getBoundingClientRect();
+      return {
+        modelTag: mBtn?.tagName ?? null,
+        thinkingTag: tBtn?.tagName ?? null,
+        disjoint: Boolean(mBtn && tBtn && !mBtn.contains(tBtn) && !tBtn.contains(mBtn)),
+        modelText: mBtn?.textContent?.trim() ?? '',
+        thinkingText: tBtn?.textContent?.trim() ?? '',
+        modelHeight: mRect?.height ?? 0,
+        thinkingHeight: tRect?.height ?? 0,
+      };
+    });
     record(
-      'CC Switch 获取模型 + 搜索添加双模型并生效',
-      savedStatus.includes('coach-reasoner-v2'),
-      savedStatus,
+      'CC Switch 获取模型 + 离线只示本地名 + 在线底栏拆分为模型与档位两个独立语义按钮',
+      offlinePillState.modelText.includes('本地教练') &&
+        !offlinePillState.hasThinkingPill &&
+        splitButtonsInfo.modelTag === 'BUTTON' &&
+        splitButtonsInfo.thinkingTag === 'BUTTON' &&
+        splitButtonsInfo.disjoint &&
+        splitButtonsInfo.modelText.includes('coach-reasoner-v2') &&
+        splitButtonsInfo.thinkingText.includes('跟随模型') &&
+        splitButtonsInfo.modelHeight >= 27 &&
+        splitButtonsInfo.thinkingHeight >= 27,
+      JSON.stringify({ offlinePillState, ...splitButtonsInfo }),
     );
 
     // 2. 验证旧“图”按钮已替换为“+”，打开二级菜单并检验 4 项功能入口
@@ -280,32 +312,46 @@ async function main() {
       JSON.stringify(menuItems),
     );
 
-    // 3. 在「+」菜单里切思考深度为「高」并发送一条对话，核对 reasoning_effort 与思考折叠框
-    await page.click(SEL('coach-status-model-pill'));
-    await page.click(SEL('coach-plus-thinking-btn'));
+    // 3. 直接点击底栏当前档位「跟随模型」打开思考档位页，切「High」并发送，核对 HTTP reasoning_effort 与折叠框
+    await page.click(SEL('coach-status-thinking-pill'));
     await page.waitForSelector(SEL('coach-thinking-selector'));
     await page.click(SEL('coach-thinking-opt-high'));
-    const thinkingPill = await page.$eval(SEL('coach-status-model-pill'), (el) => el.textContent ?? '');
+    const thinkingPill = await page.$eval(SEL('coach-status-thinking-pill'), (el) => el.textContent?.trim() ?? '');
     await sendText(page, '分析一下今日卧推容量');
     const afterThinkingMsg = await page.evaluate(() => ({
       hasThinkingBox: Boolean(document.querySelector('[data-testid="coach-thinking-box"]')),
       thinkingBody: document.querySelector('.coach-thinking-body')?.textContent ?? '',
     }));
     record(
-      '在模型入口切到 High后发送：请求带 reasoning_effort=high 且展示可折叠思考过程',
+      '直接点击档位入口切到 High 后发送：HTTP 请求带 reasoning_effort=high 且展示思考过程',
       thinkingPill.includes('High') &&
+        capturedChatRequests[0]?.model === 'coach-reasoner-v2' &&
         capturedChatRequests[0]?.reasoning_effort === 'high' &&
         afterThinkingMsg.hasThinkingBox &&
         afterThinkingMsg.thinkingBody.includes('深度推演(high)'),
-      JSON.stringify({ thinkingPill, reqEffort: capturedChatRequests[0]?.reasoning_effort, ...afterThinkingMsg }),
+      JSON.stringify({
+        thinkingPill,
+        reqModel: capturedChatRequests[0]?.model,
+        reqEffort: capturedChatRequests[0]?.reasoning_effort,
+        ...afterThinkingMsg,
+      }),
     );
 
-    // 4. 在「+」菜单里通过「模型切换」直接切到 coach-vision-fast 并上传视频
+    // 4. 直接点击底栏模型名打开模型列表，切到无手动档位模型 coach-vision-fast：仍保留两入口并可直达档位页看能力提示
     await page.click(SEL('coach-status-model-pill'));
-    await page.click(SEL('coach-plus-model-btn'));
     await page.waitForSelector(SEL('coach-model-switcher'));
     await page.click(SEL('coach-quick-model-coach-vision-fast'));
-    const switchedModelPill = await page.$eval(SEL('coach-status-model-pill'), (el) => el.textContent ?? '');
+    const switchedState = await page.evaluate(() => ({
+      modelText: document.querySelector('[data-testid="coach-status-model-pill"]')?.textContent?.trim() ?? '',
+      thinkingText: document.querySelector('[data-testid="coach-status-thinking-pill"]')?.textContent?.trim() ?? '',
+      hasThinkingTab: Boolean(document.querySelector('[data-testid="coach-plus-thinking-btn"]')),
+    }));
+    await page.click(SEL('coach-status-thinking-pill'));
+    await page.waitForSelector(SEL('coach-thinking-selector'));
+    const unsupportedPanel = await page.evaluate(() => ({
+      optionIds: Array.from(document.querySelectorAll('[data-testid^="coach-thinking-opt-"]')).map((el) => el.dataset.testid),
+      noteText: document.querySelector('[data-testid="coach-thinking-unsupported"]')?.textContent?.trim() ?? '',
+    }));
 
     const videoInput = await page.$(SEL('coach-video-input'));
     await videoInput.uploadFile(videoPath);
@@ -319,12 +365,26 @@ async function main() {
         lastReq.messages[lastReq.messages.length - 1].content.some((p) => p.type === 'video_url'),
     );
     record(
-      '从模型入口切换模型 + 「添加视频」直发模型 video_url',
-      switchedModelPill.includes('coach-vision-fast') &&
+      '切至无手动档位模型 coach-vision-fast 仍保留两入口，直达档位页仅示默认与能力提示且请求无 reasoning_effort',
+      switchedState.modelText.includes('coach-vision-fast') &&
+        switchedState.thinkingText.includes('跟随模型') &&
+        switchedState.hasThinkingTab &&
+        unsupportedPanel.optionIds.length === 1 &&
+        unsupportedPanel.optionIds[0] === 'coach-thinking-opt-default' &&
+        unsupportedPanel.noteText.includes('未声明可调思考档位') &&
+        !unsupportedPanel.noteText.includes('设置') &&
         pendingVideoText.includes('sample-lift.mp4') &&
         lastReq?.model === 'coach-vision-fast' &&
+        lastReq?.reasoning_effort === undefined &&
         hasVideoUrlPart,
-      JSON.stringify({ switchedModelPill, pendingVideoText, reqModel: lastReq?.model, hasVideoUrlPart }),
+      JSON.stringify({
+        ...switchedState,
+        unsupportedPanel,
+        pendingVideoText,
+        reqModel: lastReq?.model,
+        reqEffort: lastReq?.reasoning_effort ?? null,
+        hasVideoUrlPart,
+      }),
     );
 
     // 5. #7 单空白草稿：连点铅笔不清空、列表不占行、切换旧会话再点铅笔保留草稿+视频、刷新无空历史
@@ -381,6 +441,121 @@ async function main() {
       );
     await page.click(SEL('coach-header-btn'));
     await page.waitForSelector(`${SEL('coach-pane')}[data-pane-role="mini"]`);
+    await page.waitForFunction(
+      () => !document.querySelector('[data-testid="coach-status-model-pill"]')?.textContent?.includes('本地教练'),
+    );
+
+    // 5b. 小窗窄屏长模型名截断 + 无手动档模型直达 + 切回原模型保留 High + 刷新持久化与 HTTP 实参验证
+    const reloadVisionState = await page.evaluate(() => ({
+      modelText: document.querySelector('[data-testid="coach-status-model-pill"]')?.textContent?.trim() ?? '',
+      thinkingText: document.querySelector('[data-testid="coach-status-thinking-pill"]')?.textContent?.trim() ?? '',
+    }));
+    await page.click(SEL('coach-status-thinking-pill'));
+    await page.waitForSelector(SEL('coach-thinking-selector'));
+    const miniUnsupportedVisible = Boolean(await page.$(SEL('coach-thinking-unsupported')));
+    await page.click(SEL('coach-status-model-pill'));
+    await page.waitForSelector(SEL('coach-model-switcher'));
+    await page.click(SEL('coach-quick-model-coach-reasoner-long-name-2026-preview-edition'));
+    await page.click(SEL('coach-status-thinking-pill'));
+    await page.waitForSelector(SEL('coach-thinking-selector'));
+    await page.click(SEL('coach-thinking-opt-high'));
+    const miniLayoutCheck = await page.evaluate(() => {
+      const miniPane = document.querySelector('[data-testid="coach-pane"][data-pane-role="mini"]');
+      const composer = miniPane?.querySelector('.coach-composer-status');
+      const rightChips = miniPane?.querySelector('.coach-status-right');
+      const modelTxt = miniPane?.querySelector('.coach-status-model-txt');
+      const thinkingBtn = miniPane?.querySelector('[data-testid="coach-status-thinking-pill"]');
+      const thinkingTxt = miniPane?.querySelector('.coach-status-thinking-txt');
+      const cRect = composer?.getBoundingClientRect();
+      const rRect = rightChips?.getBoundingClientRect();
+      const tRect = thinkingBtn?.getBoundingClientRect();
+      return {
+        modelTruncated: Boolean(modelTxt && modelTxt.scrollWidth > modelTxt.clientWidth),
+        modelScrollWidth: modelTxt?.scrollWidth ?? 0,
+        modelClientWidth: modelTxt?.clientWidth ?? 0,
+        thinkingText: thinkingBtn?.textContent?.trim() ?? '',
+        thinkingClipped: Boolean(thinkingTxt && thinkingTxt.scrollWidth > thinkingTxt.clientWidth + 1),
+        thinkingOffsetWidth: thinkingBtn?.offsetWidth ?? 0,
+        thinkingOffsetHeight: thinkingBtn?.offsetHeight ?? 0,
+        thinkingWidth: tRect?.width ?? 0,
+        thinkingHeight: tRect?.height ?? 0,
+        noOverlapWithRightChips: Boolean(rRect && tRect && tRect.right <= rRect.left + 1),
+        thinkingFitsRow: Boolean(
+          cRect &&
+            tRect &&
+            thinkingBtn &&
+            tRect.right <= cRect.right + 1 &&
+            thinkingBtn.offsetWidth >= 36 &&
+            thinkingBtn.offsetHeight >= 28 &&
+            tRect.width > 20 &&
+            tRect.height > 12,
+        ),
+      };
+    });
+
+    await page.click(SEL('coach-status-model-pill'));
+    await page.waitForSelector(SEL('coach-model-switcher'));
+    await page.click(SEL('coach-quick-model-coach-reasoner-v2'));
+    const switchedBackHigh = await page.$eval(SEL('coach-status-thinking-pill'), (el) => el.textContent?.trim() ?? '');
+    await page.waitForFunction(
+      () =>
+        new Promise((resolve) => {
+          const req = indexedDB.open('motion-coach-vault');
+          req.onerror = () => resolve(false);
+          req.onsuccess = () => {
+            const db = req.result;
+            const getReq = db.transaction('config', 'readonly').objectStore('config').get('provider');
+            getReq.onsuccess = () => {
+              db.close();
+              resolve(getReq.result?.model === 'coach-reasoner-v2');
+            };
+            getReq.onerror = () => {
+              db.close();
+              resolve(false);
+            };
+          };
+        }),
+    );
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForSelector(SEL('coach-header-btn'));
+    await page.click(SEL('coach-header-btn'));
+    await page.waitForSelector(`${SEL('coach-pane')}[data-pane-role="mini"]`);
+    await page.waitForFunction(
+      () => !document.querySelector('[data-testid="coach-status-model-pill"]')?.textContent?.includes('本地教练'),
+    );
+    const afterReloadPersisted = await page.evaluate(() => ({
+      modelText: document.querySelector('[data-testid="coach-status-model-pill"]')?.textContent?.trim() ?? '',
+      thinkingText: document.querySelector('[data-testid="coach-status-thinking-pill"]')?.textContent?.trim() ?? '',
+    }));
+    const reqCountBeforeReloadSend = capturedChatRequests.length;
+    await sendText(page, '小窗验证刷新持久化模型与档位');
+    const reloadSendReq = capturedChatRequests.slice(reqCountBeforeReloadSend).find((r) => r.tools?.length);
+    record(
+      '小窗窄屏只截断长模型名而档位可读可点，切回原模型保留 High 且刷新与 HTTP 参数持久化',
+      reloadVisionState.modelText.includes('coach-vision-fast') &&
+        reloadVisionState.thinkingText.includes('跟随模型') &&
+        miniUnsupportedVisible &&
+        miniLayoutCheck.modelTruncated &&
+        miniLayoutCheck.thinkingText.includes('High') &&
+        !miniLayoutCheck.thinkingClipped &&
+        miniLayoutCheck.noOverlapWithRightChips &&
+        miniLayoutCheck.thinkingFitsRow &&
+        switchedBackHigh.includes('High') &&
+        afterReloadPersisted.modelText.includes('coach-reasoner-v2') &&
+        afterReloadPersisted.thinkingText.includes('High') &&
+        reloadSendReq?.model === 'coach-reasoner-v2' &&
+        reloadSendReq?.reasoning_effort === 'high',
+      JSON.stringify({
+        reloadVisionState,
+        miniUnsupportedVisible,
+        miniLayoutCheck,
+        switchedBackHigh,
+        afterReloadPersisted,
+        reqModel: reloadSendReq?.model,
+        reqEffort: reloadSendReq?.reasoning_effort,
+      }),
+    );
+
     await page.click(SEL('coach-drag-handle'));
     await page.waitForSelector(SEL('floating-swap-btn'));
     await page.click(SEL('floating-swap-btn'));

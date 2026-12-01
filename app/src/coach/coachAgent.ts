@@ -83,7 +83,13 @@ import {
   type CoachReadOnlyContext,
   type CoachToolExecutionContext,
 } from './coachTools';
-import { runCoachWebSearch } from './coachWebSearch';
+import {
+  buildContextualSearchQuery,
+  hasMixedRecordWithoutClearQuestion,
+  matchCitationsToReply,
+  MAX_WEB_SEARCH_RESULTS,
+  runCoachWebSearch,
+} from './coachWebSearch';
 import { COACH_OP_META_PREFIX, idbGet, REST_TIMER_STATE_META_PREFIX } from '../db/idb';
 import { getPlan, getSession } from '../db/repo';
 import { getActiveSessionRuntime } from './sessionRuntimeBridge';
@@ -128,6 +134,8 @@ export interface RunCoachTurnParams {
   onReceipt?: (receipt: CoachOperationReceipt) => void;
   onUsage?: (usage: CoachTokenUsage) => void;
   onCitations?: (citations: CoachCitation[]) => void;
+  onSearchSources?: (sources: CoachCitation[]) => void;
+  onSearchNotice?: (notice: string) => void;
   requestTitle?: boolean;
   onTitle?: (title: string) => void;
   onThinkingFallback?: () => void;
@@ -145,6 +153,8 @@ export interface RunCoachTurnResult {
   draftPlan?: CoachPlanDraft;
   usage?: CoachTokenUsage;
   citations?: CoachCitation[];
+  searchSources?: CoachCitation[];
+  searchNotice?: string;
   aborted: boolean;
   blockedByUnclosedBatch?: boolean;
   unclosedBatchSegmentId?: string;
@@ -884,11 +894,17 @@ const lastWireStateBySegment = new Map<string, { msgCount: number; fullDigest: s
 let memoryPurgeGeneration = 0;
 const recentPurgeEvents: Array<{ gen: number; needles: string[]; memoryId?: string }> = [];
 
+const EXPLICIT_SEARCH_TRIGGER_RE =
+  /查一下|查一查|搜索一下|搜索|搜一下|搜一搜|联网查|联网搜|上网查|上网搜|检索一下|检索|查查|搜搜/;
+
 const SEARCH_INTENT_RE =
-  /查一下|搜索|搜一下|联网|百科|怎么做|怎么练|如何练|动作要点|姿势|注意事项|营养|热量|碳水|蛋白|科普|区别|研究|文献|标准动作|指南|推荐吃|21响/;
+  /查一下|查一查|搜索|搜一下|搜一搜|联网|百科|怎么做|怎么练|如何练|动作要点|姿势|注意事项|营养|热量|碳水|蛋白|科普|区别|研究|文献|标准动作|指南|推荐吃|(?:刺激|容量|强度|组数|次数|重量|休息).{0,8}(?:够不够|合理吗|正常吗|有用吗|好不好|行不行|算不算)/;
+
+const PURE_LOCAL_LOG_RE =
+  /(?:^|[，,。！？!\s])(?:我现在练的是|前两组|前几组|第\s*\d+\s*组|刚才|刚刚|这组|上组).{0,24}(?:做了|推了|拉了|蹲了|举了|练了|弯举了|划了).{0,16}\d+/i;
 
 const EXPLICIT_NO_SEARCH_RE =
-  /(?:不用|不要|无需|勿需|不必|不需要|别|切勿|禁止|停止|关闭|关掉|取消|先不|暂不|不需)(?:再去|去)?(?:联网|上网|联机|外部搜索|网页搜索|在线搜索|网络搜索|全网搜索|联网搜索|联网查|上网查|搜索|检索)/;
+  /(?:不用|不要|无需|勿需|不必|不需要|别|切勿|禁止|停止|关闭|关掉|取消|先不|暂不|不需)(?:再去|去)?(?:联网|上网|联机|外部搜索|网页搜索|在线搜索|网络搜索|全网搜索|联网搜索|联网查|上网查|搜一下|查一下|搜索|检索|搜|查)/;
 
 export function isExplicitNoSearchCommand(userText: string): boolean {
   return EXPLICIT_NO_SEARCH_RE.test(userText.trim());
@@ -897,6 +913,24 @@ export function isExplicitNoSearchCommand(userText: string): boolean {
 export function shouldRunIndependentSearch(userText: string): boolean {
   const trimmed = userText.trim();
   if (!trimmed || isExplicitNoSearchCommand(trimmed)) return false;
+  if (EXPLICIT_SEARCH_TRIGGER_RE.test(trimmed)) return true;
+  if (
+    FINISH_SESSION_RE.test(trimmed) ||
+    MEMORY_SAVE_RE.test(trimmed) ||
+    ACTIVE_NOTE_RE.test(trimmed) ||
+    SETUP_NOTE_RE.test(trimmed) ||
+    EXERCISE_REPLACE_RE.test(trimmed) ||
+    FORM_CONVERT_RE.test(trimmed) ||
+    SUPERSET_RE.test(trimmed) ||
+    SYNC_PLAN_RE.test(trimmed) ||
+    HISTORY_EDIT_RE.test(trimmed) ||
+    TARGET_ADJUST_RE.test(trimmed) ||
+    SET_RECORD_RE.test(trimmed) ||
+    PURE_LOCAL_LOG_RE.test(trimmed) ||
+    hasMixedRecordWithoutClearQuestion(trimmed)
+  ) {
+    return false;
+  }
   return SEARCH_INTENT_RE.test(trimmed);
 }
 
@@ -932,22 +966,21 @@ export async function reconcileStaleBillingTotalsInVault(): Promise<{
   return { changed: true, state: patched };
 }
 
-function buildSearchQueryFromUserText(userText: string): string {
-  const clean = userText
-    .replace(/sess-[\w-]+|plan-[\w-]+|ex-[\w-]+|set-[\w-]+/gi, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return clean.slice(0, 120);
-}
+export {
+  buildContextualSearchQuery,
+  filterRelevantSearchHits,
+  matchCitationsToReply,
+  MAX_WEB_SEARCH_RESULTS,
+} from './coachWebSearch';
 
 async function collectGeminiGroundedBrief(
   providerCfg: CoachProviderConfig,
   query: string,
   caps: ProviderDeploymentCapabilities,
   signal: AbortSignal | undefined,
-  onCitations?: (citations: CoachCitation[]) => void,
+  onSearchSources?: (sources: CoachCitation[]) => void,
   onUsage?: (usage: CoachTokenUsage) => void,
-  citationsByUrl?: Map<string, CoachCitation>,
+  sourcesByUrl?: Map<string, CoachCitation>,
 ): Promise<{ brief: string; rawUsage?: Record<string, unknown> }> {
   const groundedMessages: CoachTurnMessage[] = [
     {
@@ -974,11 +1007,14 @@ async function collectGeminiGroundedBrief(
       rawUsage = ev.rawUsage;
       if (ev.usage) onUsage?.(ev.usage);
       if (ev.citations?.length) {
-        if (citationsByUrl) {
-          for (const c of ev.citations) citationsByUrl.set(c.url, c);
-          onCitations?.(Array.from(citationsByUrl.values()));
+        if (sourcesByUrl) {
+          for (const c of ev.citations) {
+            if (sourcesByUrl.size >= MAX_WEB_SEARCH_RESULTS && !sourcesByUrl.has(c.url)) break;
+            sourcesByUrl.set(c.url, c);
+          }
+          onSearchSources?.(Array.from(sourcesByUrl.values()).slice(0, MAX_WEB_SEARCH_RESULTS));
         } else {
-          onCitations?.(ev.citations);
+          onSearchSources?.(ev.citations.slice(0, MAX_WEB_SEARCH_RESULTS));
         }
       }
     }
@@ -2649,7 +2685,8 @@ export async function runCoachTurn(params: RunCoachTurnParams): Promise<RunCoach
       } as CoachSegmentCheckpoint);
   }
 
-  const citationsByUrl = new Map<string, CoachCitation>();
+  const searchSourcesByUrl = new Map<string, CoachCitation>();
+  let searchNotice = '';
   let latestUsage: CoachTokenUsage | undefined;
   const turnBillingRecords: CoachBillingRecord[] = [];
   const mergeRoundUsage = (next: CoachTokenUsage) => {
@@ -2687,7 +2724,28 @@ export async function runCoachTurn(params: RunCoachTurnParams): Promise<RunCoach
   let externalSearchBrief = '';
 
   if (webSearchAllowed && shouldRunIndependentSearch(params.userText)) {
-    const searchQuery = buildSearchQueryFromUserText(params.userText);
+    const activeExercises = roCtxInitial.activeSession?.exercises ?? [];
+    const inProgressExercise =
+      activeExercises.find(
+        (e) =>
+          e.sets.some((s) => s.status === 'done' || s.status === 'partial') &&
+          e.sets.some((s) => s.status === 'blank'),
+      ) ??
+      activeExercises.find((e) => e.sets.some((s) => s.status === 'done' || s.status === 'partial')) ??
+      (activeExercises.length === 1 ? activeExercises[0] : undefined);
+    const activeExerciseNames = Array.from(
+      new Set([
+        ...activeExercises.map((e) => e.name),
+        ...roCtxInitial.plans.flatMap((p) => p.days.flatMap((d) => d.exercises.map((e) => e.name))),
+      ]),
+    );
+    const queryPlan = buildContextualSearchQuery({
+      userText: params.userText,
+      history: params.history,
+      activeExerciseNames,
+      inProgressExerciseName: inProgressExercise?.name,
+    });
+    const searchQuery = queryPlan.query;
     if (searchQuery) {
       const paidReady =
         (effectiveSearchProvider === 'tavily' ||
@@ -2702,11 +2760,21 @@ export async function runCoachTurn(params: RunCoachTurnParams): Promise<RunCoach
             searchQuery,
             caps,
             params.signal,
-            params.onCitations,
+            params.onSearchSources,
             mergeRoundUsage,
-            citationsByUrl,
+            searchSourcesByUrl,
           );
-          externalSearchBrief = gemRes.brief;
+          const cappedSources = Array.from(searchSourcesByUrl.values()).slice(0, MAX_WEB_SEARCH_RESULTS);
+          if (cappedSources.length > 0) {
+            const numberedSources = cappedSources
+              .map((c, idx) => `[${idx + 1}] ${c.title} (${c.url})`)
+              .join('\n');
+            externalSearchBrief = gemRes.brief
+              ? `${gemRes.brief}\n来源索引：\n${numberedSources}`
+              : numberedSources;
+          } else {
+            externalSearchBrief = gemRes.brief;
+          }
           await recordBilling(
             normalizeUsageToBillingRecord({
               id: `bill-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -2721,7 +2789,16 @@ export async function runCoachTurn(params: RunCoachTurnParams): Promise<RunCoach
             }),
           );
         } catch (err) {
-          if (params.signal?.aborted) throw err;
+          if (params.signal?.aborted) {
+            return {
+              text: '',
+              receipts: [],
+              ...(latestUsage ? { usage: latestUsage } : {}),
+              segmentId: activeSegment!.segmentId,
+              billingRecords: turnBillingRecords,
+              aborted: true,
+            };
+          }
         }
       } else {
         try {
@@ -2731,18 +2808,25 @@ export async function runCoachTurn(params: RunCoachTurnParams): Promise<RunCoach
             provider: searchProviderUsed,
             apiKey: paidReady ? cfg.webSearchApiKey! : '',
             query: searchQuery,
+            relevanceSpec: queryPlan.relevanceSpec,
             fetchFn: getCoachFetch(),
             signal: params.signal,
           });
-          for (const h of res.hits) {
-            citationsByUrl.set(h.url, { title: h.title, url: h.url });
+          const cappedHits = res.hits.slice(0, MAX_WEB_SEARCH_RESULTS);
+          for (const h of cappedHits) {
+            searchSourcesByUrl.set(h.url, { title: h.title, url: h.url });
           }
-          if (res.hits.length) {
-            params.onCitations?.(Array.from(citationsByUrl.values()));
-            externalSearchBrief = res.hits
-              .slice(0, 4)
-              .map((h, i) => `${i + 1}. ${h.title} (${h.url}): ${h.snippet}`)
+          const resolvedSources = Array.from(searchSourcesByUrl.values()).slice(0, MAX_WEB_SEARCH_RESULTS);
+          if (resolvedSources.length > 0) {
+            params.onSearchSources?.(resolvedSources);
+            externalSearchBrief = cappedHits
+              .map((h, i) => `[${i + 1}] ${h.title} (${h.url}): ${h.snippet}`)
               .join('\n');
+          } else {
+            searchNotice = '未检索到直接相关的网页资料，本次未附外部来源。';
+            params.onSearchNotice?.(searchNotice);
+            externalSearchBrief =
+              '本次联网检索未找到与当前问题直接相关的可靠结果（已过滤不相关网页，来源区为空）。请直接基于专业训练知识简洁作答，并向用户简短说明未检索到直接相关外部来源，切勿编造链接。';
           }
           await recordBilling(
             normalizeUsageToBillingRecord({
@@ -2758,7 +2842,18 @@ export async function runCoachTurn(params: RunCoachTurnParams): Promise<RunCoach
             }),
           );
         } catch (err) {
-          if (params.signal?.aborted) throw err;
+          if (params.signal?.aborted) {
+            return {
+              text: '',
+              receipts: [],
+              ...(latestUsage ? { usage: latestUsage } : {}),
+              segmentId: activeSegment!.segmentId,
+              billingRecords: turnBillingRecords,
+              aborted: true,
+            };
+          }
+          searchNotice = '联网检索暂不可用，本次未附外部来源。';
+          params.onSearchNotice?.(searchNotice);
         }
       }
     }
@@ -2979,16 +3074,27 @@ export async function runCoachTurn(params: RunCoachTurnParams): Promise<RunCoach
     );
   };
 
+  const buildSearchOutcomeFields = (replyText: string) => {
+    const searchSources = Array.from(searchSourcesByUrl.values()).slice(0, MAX_WEB_SEARCH_RESULTS);
+    const citations = matchCitationsToReply(replyText, searchSources);
+    return {
+      ...(citations.length ? { citations } : {}),
+      ...(searchSources.length ? { searchSources } : {}),
+      ...(searchNotice && searchSources.length === 0 ? { searchNotice } : {}),
+    };
+  };
+
   try {
     for (let round = 0; round < 6; round += 1) {
       if (params.signal?.aborted) {
-        const citations = Array.from(citationsByUrl.values());
+        const searchFields = buildSearchOutcomeFields(accumulatedText);
+        if (searchFields.citations?.length) params.onCitations?.(searchFields.citations);
         return {
           text: accumulatedText,
           ...(accumulatedReasoning ? { reasoning: accumulatedReasoning } : {}),
           receipts,
           ...(latestUsage ? { usage: latestUsage } : {}),
-          ...(citations.length ? { citations } : {}),
+          ...searchFields,
           segmentId: activeSegment!.segmentId,
           billingRecords: turnBillingRecords,
           aborted: true,
@@ -3303,8 +3409,11 @@ export async function runCoachTurn(params: RunCoachTurnParams): Promise<RunCoach
           doneGeminiParts = ev.geminiParts;
           if (ev.usage) mergeRoundUsage(ev.usage);
           if (ev.citations?.length) {
-            for (const c of ev.citations) citationsByUrl.set(c.url, c);
-            params.onCitations?.(Array.from(citationsByUrl.values()));
+            for (const c of ev.citations) {
+              if (searchSourcesByUrl.size >= MAX_WEB_SEARCH_RESULTS && !searchSourcesByUrl.has(c.url)) break;
+              searchSourcesByUrl.set(c.url, c);
+            }
+            params.onSearchSources?.(Array.from(searchSourcesByUrl.values()).slice(0, MAX_WEB_SEARCH_RESULTS));
           }
         }
       }
@@ -3830,14 +3939,16 @@ export async function runCoachTurn(params: RunCoachTurnParams): Promise<RunCoach
       };
       params.onUsage?.(latestUsage);
     }
-    const citations = Array.from(citationsByUrl.values());
+    const finalText = accumulatedText || (draftPlan ? '请核对草稿后创建计划。' : '');
+    const searchFields = buildSearchOutcomeFields(finalText);
+    if (searchFields.citations?.length) params.onCitations?.(searchFields.citations);
     return {
-      text: accumulatedText || (draftPlan ? '请核对草稿后创建计划。' : ''),
+      text: finalText,
       draftPlan,
       ...(accumulatedReasoning ? { reasoning: accumulatedReasoning } : {}),
       receipts,
       ...(latestUsage ? { usage: latestUsage } : {}),
-      ...(citations.length ? { citations } : {}),
+      ...searchFields,
       outcomeKind: doneOutcomeKindDefault(draftPlan, receipts),
       segmentId: activeSegment!.segmentId,
       billingRecords: turnBillingRecords,
@@ -3846,13 +3957,14 @@ export async function runCoachTurn(params: RunCoachTurnParams): Promise<RunCoach
     };
   } catch (err) {
     if (params.signal?.aborted && err instanceof Error && err.name === 'AbortError') {
-      const citations = Array.from(citationsByUrl.values());
+      const searchFields = buildSearchOutcomeFields(accumulatedText);
+      if (searchFields.citations?.length) params.onCitations?.(searchFields.citations);
       return {
         text: accumulatedText,
         ...(accumulatedReasoning ? { reasoning: accumulatedReasoning } : {}),
         receipts,
         ...(latestUsage ? { usage: latestUsage } : {}),
-        ...(citations.length ? { citations } : {}),
+        ...searchFields,
         segmentId: activeSegment!.segmentId,
         billingRecords: turnBillingRecords,
         aborted: true,

@@ -128,13 +128,38 @@ export function Home() {
   if (!plan) {
     return (
       <main className="page page-top page-bottom-space">
-        <div className="empty" style={{ marginTop: 32 }}>
+        <header style={{ position: 'relative', paddingTop: 6 }}>
+          <div className="tape" style={{ left: 52, top: 0, width: 92, height: 20, transform: 'rotate(-3deg)' }} />
+          <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 }}>
+            <h1 className="h-display" style={{ transform: 'rotate(-1deg)' }}>
+              MOTION
+            </h1>
+            <CoachHeaderButton />
+          </div>
+          <hr className="rule-line" style={{ marginTop: 10 }} />
+        </header>
+        <div className="empty" style={{ marginTop: 24 }} data-testid="home-empty-state">
           <div className="empty-mark">MOTION</div>
           <h2 className="empty-title">还没有训练计划</h2>
-          <p className="empty-body">先建立或导入一份计划，然后就能开始记录今天的训练。</p>
-          <button className="btn btn-primary" style={{ marginTop: 16 }} onClick={() => navigate('/plans')}>
-            去计划页
-          </button>
+          <p className="empty-body">先创建第一个训练计划（设置名称、训练日与动作），或导入模板后即可开始今日训练。</p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 16 }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              data-testid="home-create-first-plan-btn"
+              onClick={() => navigate('/plans?create=blank&from=home')}
+            >
+              创建第一个计划
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              data-testid="home-go-plans-btn"
+              onClick={() => navigate('/plans')}
+            >
+              去计划页 / 导入模板
+            </button>
+          </div>
         </div>
       </main>
     );

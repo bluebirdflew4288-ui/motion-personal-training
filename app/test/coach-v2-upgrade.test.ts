@@ -996,7 +996,8 @@ describe('0.2.2 电子教练全面升级回归', () => {
       expect(dsReqs[0]?.tools?.length).toBe(16);
       expect(dsReqs[0]?.tools?.some((t) => t.function?.name === 'web_search')).toBe(false);
       expect(String(dsReqs[0]?.messages?.[dsReqs[0].messages.length - 1]?.content ?? '')).toContain('21响礼炮');
-      expect(dsTurn.citations?.[0]?.url).toBe('https://fit.example.com/21s');
+      expect(dsTurn.searchSources?.[0]?.url).toBe('https://fit.example.com/21s');
+      expect(dsTurn.citations).toBeUndefined();
       expect(dsTurn.usage?.cachedTokens).toBe(600);
       expect(dsTurn.usage?.rounds).toBe(1);
 
@@ -1126,7 +1127,8 @@ describe('0.2.2 电子教练全面升级回归', () => {
         { hasFn: true, hasSearch: false },
       ]);
       expect(turn.text).toContain('已结合查到的资料');
-      expect(turn.citations?.[0].url).toBe('https://fit.example/21');
+      expect(turn.searchSources?.[0].url).toBe('https://fit.example/21');
+      expect(turn.citations).toBeUndefined();
     } finally {
       globalThis.fetch = originalFetch;
     }

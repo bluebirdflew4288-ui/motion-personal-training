@@ -1674,11 +1674,26 @@
   text-decoration: underline;
 }
 
-.coach-citations {
+.coach-sources-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+.coach-citations,
+.coach-search-sources {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
-  margin-top: 6px;
+}
+.coach-sources-label {
+  font-size: 11px;
+  color: var(--ink-3);
+  font-weight: 600;
+}
+.coach-sources-label.is-cited {
+  color: var(--brick);
 }
 .coach-citation-chip {
   font-size: 11.5px;
@@ -1692,6 +1707,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.coach-citation-chip.is-cited {
+  border-color: var(--brick);
+  color: var(--brick);
+}
+.coach-citation-chip.is-source {
+  opacity: 0.85;
+}
+.coach-search-empty-hint {
+  display: block;
 }
 
 .coach-composer > .coach-plus-menu,
@@ -1740,19 +1765,61 @@
   min-width: 0;
   max-width: none;
   min-height: 28px;
-  padding: 2px 4px;
+  padding: 0;
   font-size: 12px;
   color: var(--ink-2);
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   text-align: left;
+  cursor: default;
+}
+.coach-status-seg {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.2;
+  min-height: 28px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   cursor: pointer;
+  text-align: left;
+}
+.coach-status-seg:hover,
+.coach-status-seg:focus-visible,
+.coach-status-seg.is-open {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+.coach-status-model-btn {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.coach-status-thinking-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.coach-status-sep {
+  flex: 0 0 auto;
+  opacity: 0.55;
+  user-select: none;
 }
 .coach-status-model-txt {
+  display: block;
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.coach-status-thinking-txt {
   white-space: nowrap;
 }
 .coach-status-caret {

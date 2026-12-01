@@ -44,7 +44,8 @@ import { createRoot } from 'react-dom/client';
 import { App } from './src/App';
 import { StoreProvider, useStore } from './src/store';
 import { createSession } from './src/domain/session';
-import { ensureSeed, listPlans, saveSession, getSession, deleteSession } from './src/db/repo';
+import { ensureSeed, listPlans, savePlan, saveSession, getSession, deleteSession } from './src/db/repo';
+import { createV32Plan } from './src/domain/presets/v32';
 import { openDb } from './src/db/idb';
 import { navigate, back } from './src/lib/router';
 import { handleBackIntent } from './src/lib/nativeBack';
@@ -74,6 +75,9 @@ function AuditStoreAccess() {
 
 async function boot() {
   await ensureSeed();
+  if (!(await listPlans()).length) {
+    await savePlan(createV32Plan());
+  }
   const p = (await listPlans())[0];
   let s = createSession(p, p.days[0]);
   s.id = 'audit-history-a';
@@ -251,4 +255,54 @@ export function scheduleRestReminder(...args) {
 export function newRestToken() {
   return 'audit-new-token-' + (++tokenSeq);
 }
+`;
+
+export const firstPlanEntry = `
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { App } from './src/App';
+import { StoreProvider } from './src/store';
+import {
+  BACKUP_FORMAT,
+  BACKUP_VERSION,
+  DEFAULT_SETTINGS,
+  getMeta,
+  listPlans,
+  restoreBackup,
+  savePlan,
+} from './src/db/repo';
+import { __resetDbHandle, idbClear } from './src/db/idb';
+import { createV32Plan } from './src/domain/presets/v32';
+import { navigate } from './src/lib/router';
+
+window.__firstPlanApi = {
+  getMeta,
+  listPlans,
+  restoreEmptyBackup: async () => {
+    const payload = {
+      format: BACKUP_FORMAT,
+      version: BACKUP_VERSION,
+      exportedAt: Date.now(),
+      appVersion: '0.2.3',
+      counts: { plans: 0, sessions: 0, activeSessions: 0, exerciseTemplates: 0 },
+      data: { plans: [], sessions: [], settings: [DEFAULT_SETTINGS], exerciseTemplates: [] },
+    };
+    await restoreBackup(payload);
+  },
+  seedLegacyV32WithoutSeedMark: async () => {
+    __resetDbHandle();
+    for (const s of ['plans', 'sessions', 'settings', 'meta']) {
+      await idbClear(s);
+    }
+    await savePlan(createV32Plan(1760000000000));
+  },
+  navigate,
+};
+
+createRoot(document.getElementById('root')).render(
+  <StoreProvider>
+    <App />
+  </StoreProvider>,
+);
+window.auditReady = true;
 `;
